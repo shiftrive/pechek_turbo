@@ -1,0 +1,111 @@
+package pechek.turbo.printer
+
+import org.json.JSONObject
+import java.util.UUID
+
+enum class Transport { TCP, SPP, BLE, USB, USB_SERIAL, SUNMI }
+enum class RasterMode(val label: String) {
+    RASTER("GS v 0"), GRAPHICS("GS ( L"), COLUMN("ESC *")
+}
+enum class Cutter(val label: String) { NONE("—"), PARTIAL("GS V 66") }
+enum class StatusProtocol { NONE, DLE_EOT, AURA }
+
+data class PrinterCapabilities(
+    val raster: RasterMode = RasterMode.RASTER,
+    val cutter: Cutter = Cutter.NONE,
+    val status: StatusProtocol = StatusProtocol.NONE,
+    val blockBytes: Int = 4096,
+    val pauseMs: Int = 50,
+    val densityControl: Boolean = false,
+    val speedControl: Boolean = false,
+) {
+    init {
+        require(blockBytes in 1024..16384)
+        require(pauseMs in 0..1000)
+    }
+}
+
+data class PrinterProfile(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "",
+    val manufacturer: String = "",
+    val model: String = "",
+    val transport: Transport = Transport.TCP,
+    val address: String = "",
+    val port: Int = 9100,
+    val driver: String = "escpos",
+    val paperMm: Int = 58,
+    val dotWidth: Int = 384,
+    val dpi: Int = 203,
+    val sideMm: Int = 2,
+    val topMm: Int = 3,
+    val bottomMm: Int = 5,
+    val feedMm: Int = 3,
+    val copies: Int = 1,
+    val autoCut: Boolean = false,
+    val baudRate: Int = 9600,
+    val densityStep: Int = 0,
+    val speedLevel: Int = 0,
+    val capabilities: PrinterCapabilities = PrinterCapabilities(),
+) {
+    fun dots(mm: Int): Int = (mm * dpi / 25.4 + 0.5).toInt()
+    val imageWidth get() = dotWidth - 2 * dots(sideMm)
+
+    fun validate() {
+        require(name.isNotBlank() && address.isNotBlank())
+        require(port in 1..65535 && paperMm in 20..120 && dpi in 100..600)
+        require(dotWidth in 128..1024 && dotWidth % 8 == 0 && dotWidth <= dots(paperMm))
+        require(sideMm in 0..12 && imageWidth >= 48)
+        require(topMm in 0..20 && bottomMm in 0..20 && feedMm in 0..30 && copies in 1..3)
+        require(densityStep in -1..1 && speedLevel in 0..5)
+        require(!capabilities.densityControl || driver == "escpos")
+        require(!capabilities.speedControl || driver == "escpos")
+        require(driver == if (transport == Transport.SUNMI) "sunmi" else "escpos")
+        require(baudRate in listOf(9600, 19200, 38400, 57600, 115200))
+        require(!autoCut || capabilities.cutter != Cutter.NONE)
+        require(capabilities.status == StatusProtocol.NONE || transport != Transport.BLE)
+        when (transport) {
+            Transport.SPP, Transport.BLE -> require(address.matches(Regex("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")))
+            Transport.USB, Transport.USB_SERIAL -> require(address.matches(Regex("(?i)[0-9a-f]{4}:[0-9a-f]{4}(/[^/]+)?")))
+            Transport.SUNMI -> require(address == "internal")
+            Transport.TCP -> require(address.length <= 253 && address.matches(Regex("[A-Za-z0-9.:%_-]+")))
+        }
+    }
+
+    fun toJson() = JSONObject().apply {
+        put("id", id); put("name", name); put("manufacturer", manufacturer); put("model", model)
+        put("transport", transport.name); put("address", address); put("port", port); put("driver", driver)
+        put("paper", paperMm); put("width", dotWidth); put("dpi", dpi)
+        put("side", sideMm); put("top", topMm); put("bottom", bottomMm); put("feed", feedMm)
+        put("copies", copies); put("cut", autoCut); put("baud", baudRate)
+        put("raster", capabilities.raster.name); put("cutter", capabilities.cutter.name)
+        put("density", densityStep); put("speed", speedLevel)
+        put("densityControl", capabilities.densityControl); put("speedControl", capabilities.speedControl)
+        put("status", capabilities.status.name); put("block", capabilities.blockBytes); put("pause", capabilities.pauseMs)
+    }
+
+    companion object {
+        fun fromJson(json: JSONObject) = with(json) {
+            PrinterProfile(
+                id = getString("id"), name = getString("name"),
+                manufacturer = optString("manufacturer"), model = optString("model"),
+                transport = Transport.valueOf(getString("transport")), address = getString("address"),
+                port = optInt("port", 9100), driver = optString("driver", "escpos"),
+                paperMm = optInt("paper", 58), dotWidth = optInt("width", 384), dpi = optInt("dpi", 203),
+                sideMm = optInt("side", 2), topMm = optInt("top", 3), bottomMm = optInt("bottom", 5),
+                feedMm = optInt("feed", 3), copies = optInt("copies", 1), autoCut = optBoolean("cut"),
+                baudRate = optInt("baud", 9600),
+                densityStep = optInt("density"), speedLevel = optInt("speed"),
+                capabilities = PrinterCapabilities(
+                    RasterMode.valueOf(optString("raster", "RASTER")),
+                    Cutter.valueOf(optString("cutter", "NONE")),
+                    StatusProtocol.valueOf(optString("status", "NONE")),
+                    optInt("block", 4096), optInt("pause", 50),
+                    optBoolean("densityControl"), optBoolean("speedControl"),
+                ),
+            ).also { it.validate() }
+        }
+
+        fun preview() = PrinterProfile(name = "58 mm", address = "localhost")
+    }
+}

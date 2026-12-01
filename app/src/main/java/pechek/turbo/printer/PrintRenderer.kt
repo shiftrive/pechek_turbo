@@ -1,0 +1,86 @@
+package pechek.turbo.printer
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import pechek.turbo.R
+import pechek.turbo.imageprocessing.ImageProcessor
+import pechek.turbo.imageprocessing.PrintPreset
+import pechek.turbo.imageprocessing.Raster
+import pechek.turbo.receiptrenderer.PrintSpec
+import pechek.turbo.receiptrenderer.ReceiptRenderer
+import pechek.turbo.settings.PhotoAspect
+import pechek.turbo.settings.StyleSettings
+import pechek.turbo.storage.BitmapCodec
+import java.io.File
+
+class PrintRenderer(private val context: Context) {
+    suspend fun render(
+        file: File?,
+        profile: PrinterProfile,
+        aspect: PhotoAspect,
+        preset: PrintPreset,
+        style: StyleSettings,
+    ): Raster {
+        val source = withContext(Dispatchers.IO) {
+            if (file == null) samplePhoto() else BitmapCodec.decode(file, applyExif = true)
+        }
+        return withContext(Dispatchers.Default) {
+            val check = { ensureActive() }
+            val spec = PrintSpec(
+                printWidth = profile.imageWidth,
+                aspectWidth = aspect.width,
+                aspectHeight = aspect.height,
+                marginLeft = profile.dots(profile.sideMm),
+                marginRight = profile.dots(profile.sideMm),
+                marginTop = profile.dots(profile.topMm),
+                marginBottom = profile.dots(profile.bottomMm),
+            )
+            val scaled = ImageProcessor.cropResize(source, spec.printWidth, spec.printHeight, check)
+            val photo = ImageProcessor.renderPreset(ImageProcessor.grayscale(scaled, check), preset, style.filter, check)
+            if (style.invert) {
+                for (index in photo.pixels.indices) {
+                    photo.pixels[index] = if (photo.pixels[index] == ImageProcessor.BLACK) ImageProcessor.WHITE else ImageProcessor.BLACK
+                }
+            }
+            ReceiptRenderer.compose(photo, spec, check)
+        }
+    }
+
+    private fun samplePhoto(): Raster {
+        val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.test_photo)
+        return try {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            Raster(bitmap.width, bitmap.height, pixels)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+}
+
+internal data class PackedRaster(val width: Int, val height: Int, val bytes: ByteArray) {
+    val rowBytes = (width + 7) / 8
+
+    init {
+        require(width in 1..1024 && height in 1..4096 && rowBytes * height == bytes.size)
+    }
+
+    companion object {
+        fun from(raster: Raster): PackedRaster {
+            val stride = (raster.width + 7) / 8
+            val data = ByteArray(stride * raster.height)
+            for (y in 0 until raster.height) {
+                for (x in 0 until raster.width) {
+                    if (raster.pixels[y * raster.width + x] == ImageProcessor.BLACK) {
+                        val index = y * stride + x / 8
+                        data[index] = (data[index].toInt() or (0x80 ushr (x % 8))).toByte()
+                    }
+                }
+            }
+            return PackedRaster(raster.width, raster.height, data)
+        }
+    }
+}
