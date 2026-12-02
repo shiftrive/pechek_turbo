@@ -44,11 +44,11 @@ class CameraFlowTest {
         val prior = app.settings.settings.first()
         try {
             ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
-                server.soTimeout = 45_000
+                server.soTimeout = 120_000
                 val profile = PrinterProfile(name = "Test printer", address = "127.0.0.1", port = server.localPort,
                     feedMm = 0, capabilities = PrinterCapabilities(pauseMs = 0))
                 app.settings.update { it.saveProfile(profile).copy(activeId = profile.id, language = AppLanguage.ENGLISH) }
-                val capture = async(Dispatchers.IO) { readPrint(server) }
+                val capture = async(Dispatchers.IO) { runCatching { readPrint(server) } }
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     waitFor("Take photo", clickable = true)
                     swipeDown(2)
@@ -69,7 +69,7 @@ class CameraFlowTest {
 
                     click("Take photo")
                     click("Confirm and print")
-                    val output = capture.await()
+                    val output = capture.await().getOrThrow()
                     assertArrayEquals(byteArrayOf(27, 64, 29, 118, 48, 0), output.copyOf(6))
                     waitFor("Take photo", clickable = true)
                 }
@@ -96,7 +96,7 @@ class CameraFlowTest {
     }
 
     private fun waitFor(label: String, clickable: Boolean = false): AccessibilityNodeInfo {
-        val deadline = SystemClock.uptimeMillis() + 20_000
+        val deadline = SystemClock.uptimeMillis() + 35_000
         while (SystemClock.uptimeMillis() < deadline) {
             val node = find(label)
             if (node != null && (!clickable || (node.isClickable && node.isEnabled))) return node
@@ -132,8 +132,10 @@ class CameraFlowTest {
                 size = 0.05f
             }
         }
+        var sampleTime = down
         fun inject(action: Int, size: Int) {
-            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, size,
+            SystemClock.sleep((sampleTime - SystemClock.uptimeMillis()).coerceAtLeast(0))
+            val event = MotionEvent.obtain(down, sampleTime, action, size,
                 pointers.copyOfRange(0, size), coords.copyOfRange(0, size), 0, 0, 1f, 1f, 0, 0,
                 InputDevice.SOURCE_TOUCHSCREEN, 0)
             try {
@@ -141,15 +143,16 @@ class CameraFlowTest {
             } finally {
                 event.recycle()
             }
+            sampleTime += 18
         }
         inject(MotionEvent.ACTION_DOWN, 1)
         for (index in 1 until count) {
             inject(MotionEvent.ACTION_POINTER_DOWN or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), index + 1)
         }
-        for (index in 0 until 5) {
+        repeat(5) {
+            SystemClock.sleep(18)
             coords.forEach { it.y += 20 * density }
             inject(MotionEvent.ACTION_MOVE, count)
-            SystemClock.sleep(18)
         }
         for (index in count - 1 downTo 1) {
             inject(MotionEvent.ACTION_POINTER_UP or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), index + 1)

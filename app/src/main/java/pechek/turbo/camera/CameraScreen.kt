@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.util.Size
+import android.view.View
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -78,6 +79,7 @@ internal fun CameraScreen(config: CameraSettings, model: BoothViewModel) {
     var requested by rememberSaveable { mutableStateOf(false) }
     var bound by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<PreviewView?>(null) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var captureFile by remember { mutableStateOf<File?>(null) }
@@ -97,7 +99,6 @@ internal fun CameraScreen(config: CameraSettings, model: BoothViewModel) {
     }
     val cameraObserver = remember {
         Observer<CameraState> { state ->
-            running = state.type == CameraState.Type.OPEN && state.error == null
             if (state.error != null && !failed) model.report("camera state", IllegalStateException("CameraX error ${state.error?.code}"))
             failed = state.error != null
         }
@@ -119,13 +120,26 @@ internal fun CameraScreen(config: CameraSettings, model: BoothViewModel) {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
 
-    DisposableEffect(controller, permission, owner, retry) {
+    DisposableEffect(controller, permission, owner, retry, preview) {
+        val target = preview
         var disposed = false
         var observed: androidx.lifecycle.LiveData<CameraState>? = null
+        fun observeCamera() {
+            if (observed != null) return
+            observed = controller.cameraInfo?.cameraState
+            observed?.observe(owner, cameraObserver)
+        }
+        val streamObserver = Observer<PreviewView.StreamState> { state ->
+            observeCamera()
+            running = state == PreviewView.StreamState.STREAMING
+        }
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> observeCamera() }
         bound = false
         running = false
         failed = false
-        if (permission) {
+        if (permission && target != null) {
+            target.previewStreamState.observe(owner, streamObserver)
+            target.addOnLayoutChangeListener(layoutListener)
             controller.initializationFuture.addListener({
                 if (!disposed) {
                     try {
@@ -133,8 +147,7 @@ internal fun CameraScreen(config: CameraSettings, model: BoothViewModel) {
                         check(controller.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) { "Front camera unavailable" }
                         controller.cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
                         controller.bindToLifecycle(owner)
-                        observed = controller.cameraInfo?.cameraState
-                        observed?.observe(owner, cameraObserver)
+                        observeCamera()
                         bound = true
                     } catch (error: Exception) {
                         failed = true
@@ -145,10 +158,12 @@ internal fun CameraScreen(config: CameraSettings, model: BoothViewModel) {
         }
         onDispose {
             disposed = true
+            target?.previewStreamState?.removeObserver(streamObserver)
+            target?.removeOnLayoutChangeListener(layoutListener)
             observed?.removeObserver(cameraObserver)
             timerTask?.cancel()
             captureFile?.let { model.captureFailed(it) }
-            controller.unbind()
+            if (permission && target != null) controller.unbind()
         }
     }
 
@@ -166,6 +181,7 @@ internal fun CameraScreen(config: CameraSettings, model: BoothViewModel) {
                     implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                     scaleType = PreviewView.ScaleType.FILL_CENTER
                     this.controller = controller
+                    preview = this
                 } },
                 update = {
                     it.controller = controller
