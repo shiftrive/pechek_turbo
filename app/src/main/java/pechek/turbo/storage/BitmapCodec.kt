@@ -12,9 +12,7 @@ object BitmapCodec {
     fun decode(file: File, maxEdge: Int = 1536, applyExif: Boolean = true): Raster {
         val bitmap = decodeBitmap(file, maxEdge, applyExif)
         return try {
-            val pixels = IntArray(bitmap.width * bitmap.height)
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            Raster(bitmap.width, bitmap.height, pixels)
+            toRaster(bitmap)
         } finally { bitmap.recycle() }
     }
 
@@ -52,6 +50,12 @@ object BitmapCodec {
             bitmap.recycle()
             throw e
         }
+    }
+
+    fun toRaster(bitmap: Bitmap): Raster {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return Raster(bitmap.width, bitmap.height, pixels)
     }
 
     fun toBitmap(image: Raster): Bitmap = Bitmap.createBitmap(image.pixels, image.width, image.height, Bitmap.Config.ARGB_8888)

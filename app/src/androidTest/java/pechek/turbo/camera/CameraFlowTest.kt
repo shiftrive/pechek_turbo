@@ -1,5 +1,6 @@
 package pechek.turbo.camera
 
+import android.graphics.Color
 import android.Manifest
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -25,6 +26,8 @@ import pechek.turbo.MainActivity
 import pechek.turbo.TurboApplication
 import pechek.turbo.printer.PrinterCapabilities
 import pechek.turbo.printer.PrinterProfile
+import pechek.turbo.settings.PhotoAspect
+import pechek.turbo.settings.AppTheme
 import pechek.turbo.settings.AppLanguage
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -77,6 +80,41 @@ class CameraFlowTest {
         } finally {
             app.settings.update { prior }
         }
+    }
+
+    @Test fun squareLivePrintPreviewAndReviewHaveTheSameBlackSurround(): Unit = runBlocking {
+        val cameras = requireNotNull(app.getSystemService(CameraManager::class.java))
+        assumeTrue(cameras.cameraIdList.any {
+            cameras.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+        })
+        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.CAMERA)
+        val prior = app.settings.settings.first()
+        try {
+            val profile = PrinterProfile(name = "Frame test", address = "127.0.0.1",
+                sideMm = 0, topMm = 0, bottomMm = 0)
+            app.settings.update {
+                it.saveProfile(profile).copy(activeId = profile.id, language = AppLanguage.ENGLISH,
+                    theme = AppTheme.ORIGINAL, camera = it.camera.copy(aspect = PhotoAspect.SQUARE, printPreview = true))
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                waitFor("Take photo", clickable = true)
+                checkBlackSurround()
+                click("Take photo")
+                waitFor("Confirm and print", clickable = true)
+                checkBlackSurround()
+                click("Retake")
+                waitFor("Take photo", clickable = true)
+            }
+        } finally { app.settings.update { prior } }
+    }
+
+    private fun checkBlackSurround() {
+        val shot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            val gap = (shot.height - shot.width) / 2
+            assumeTrue(gap > 10)
+            assertTrue("Unexpected color above square frame", shot.getPixel(shot.width / 2, gap / 2) == Color.BLACK)
+        } finally { shot.recycle() }
     }
 
     private fun readPrint(server: ServerSocket): ByteArray {

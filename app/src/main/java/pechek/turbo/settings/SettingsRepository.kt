@@ -31,6 +31,7 @@ data class CameraSettings(
     val aspect: PhotoAspect = PhotoAspect.PORTRAIT,
     val resolution: CaptureResolution = CaptureResolution.STANDARD,
     val timer: Int = 0,
+    val printPreview: Boolean = false,
 )
 
 data class StyleSettings(
@@ -86,6 +87,7 @@ data class BoothSettings(
         put("profiles", JSONArray().apply { profiles.forEach { put(it.toJson()) } })
         put("active", activeId)
         put("camera", JSONObject().apply {
+            put("printPreview", camera.printPreview)
             put("previewMirror", camera.mirrorPreview); put("photoMirror", camera.mirrorPhoto)
             put("aspect", camera.aspect.name); put("resolution", camera.resolution.name); put("timer", camera.timer)
         })
@@ -111,6 +113,7 @@ data class BoothSettings(
                 },
                 activeId = json.optString("active").takeIf { it.isNotEmpty() },
                 camera = CameraSettings(
+                    printPreview = camera.optBoolean("printPreview", false),
                     mirrorPreview = camera.optBoolean("previewMirror", true),
                     mirrorPhoto = camera.optBoolean("photoMirror", true),
                     aspect = enumValue(camera.optString("aspect"), PhotoAspect.PORTRAIT),

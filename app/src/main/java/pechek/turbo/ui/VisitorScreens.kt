@@ -10,16 +10,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,7 +47,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pechek.turbo.printer.JobState
 import pechek.turbo.printer.PrinterIssue
-import pechek.turbo.settings.CameraSettings
+import kotlinx.coroutines.ensureActive
+import pechek.turbo.printer.PrinterProfile
+import pechek.turbo.printer.printSpec
+import pechek.turbo.printer.renderPrintPhoto
+import pechek.turbo.settings.BoothSettings
 import pechek.turbo.storage.BitmapCodec
 
 @Composable
@@ -71,14 +72,23 @@ internal fun VisitorButton(symbol: Symbol, label: String, primary: Boolean, enab
 }
 
 @Composable
-internal fun ReviewScreen(page: BoothScreen.Review, camera: CameraSettings, model: BoothViewModel) {
+internal fun ReviewScreen(page: BoothScreen.Review, settings: BoothSettings, model: BoothViewModel) {
+    val camera = settings.camera
+    val spec = remember(settings.printer, camera.aspect) {
+        (settings.printer ?: PrinterProfile.preview()).printSpec(camera.aspect)
+    }
     val jobs by model.jobs.collectAsStateWithLifecycle()
     val unknown = jobs.firstOrNull { it.id == page.jobId }?.state == JobState.UNKNOWN
     var prompt by remember { mutableStateOf(false) }
     var failed by remember(page.file) { mutableStateOf<PrinterIssue?>(null) }
-    val photo by produceState<Bitmap?>(null, page.file, camera.resolution) {
+    val photo by produceState<Bitmap?>(null, page.file, settings) {
         value = try {
-            withContext(Dispatchers.IO) { BitmapCodec.decodeBitmap(page.file, camera.resolution.edge, applyExif = true) }
+            if (camera.printPreview) {
+                val source = withContext(Dispatchers.IO) { BitmapCodec.decode(page.file) }
+                withContext(Dispatchers.Default) {
+                    BitmapCodec.toBitmap(renderPrintPhoto(source, spec, settings.preset, settings.style) { ensureActive() })
+                }
+            } else withContext(Dispatchers.IO) { BitmapCodec.decodeBitmap(page.file, camera.resolution.edge, applyExif = true) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -91,16 +101,14 @@ internal fun ReviewScreen(page: BoothScreen.Review, camera: CameraSettings, mode
             null
         }
     }
-    Box(Modifier.fillMaxSize().background(Ink)) {
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val ratio = camera.aspect.width.toFloat() / camera.aspect.height
+    Box(Modifier.fillMaxSize()) {
+        PhotoFrame(spec, camera.printPreview) {
             photo?.let {
                 Image(it.asImageBitmap(), tr("Сделанный снимок", "Captured photo"),
-                    Modifier.width(minOf(maxWidth, maxHeight * ratio)).aspectRatio(ratio),
-                    contentScale = ContentScale.Crop)
+                    Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
-            if (photo == null && failed == null) CircularProgressIndicator(color = Paper)
         }
+        if (photo == null && failed == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Muted)
         Column(
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.displayCutout).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

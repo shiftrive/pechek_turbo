@@ -211,7 +211,10 @@ internal fun TestPrint(config: BoothSettings, model: BoothViewModel) {
 @Composable
 private fun CameraOptions(config: BoothSettings, model: BoothViewModel) {
     val camera = config.camera
-    Toggle(tr("Зеркальный предпросмотр", "Mirror preview"), camera.mirrorPreview) { value ->
+    Toggle(tr("Предпросмотр печати в камере", "Show print preview in camera"), camera.printPreview) { value ->
+        model.update { it.copy(camera = it.camera.copy(printPreview = value)) }
+    }
+    if (!camera.printPreview) Toggle(tr("Зеркальный предпросмотр", "Mirror preview"), camera.mirrorPreview) { value ->
         model.update { it.copy(camera = it.camera.copy(mirrorPreview = value)) }
     }
     Toggle(tr("Зеркальный снимок", "Mirror captured photo"), camera.mirrorPhoto) { value ->

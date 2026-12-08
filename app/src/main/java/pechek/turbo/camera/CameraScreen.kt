@@ -57,7 +57,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import pechek.turbo.settings.CameraSettings
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import pechek.turbo.printer.PrinterProfile
+import pechek.turbo.printer.printSpec
+import pechek.turbo.settings.BoothSettings
+import pechek.turbo.ui.PhotoFrame
 import pechek.turbo.ui.BoothViewModel
 import pechek.turbo.ui.Ink
 import pechek.turbo.ui.Paper
@@ -67,7 +73,11 @@ import pechek.turbo.ui.tr
 import java.io.File
 
 @Composable
-internal fun CameraScreen(config: CameraSettings, model: BoothViewModel) {
+internal fun CameraScreen(settings: BoothSettings, model: BoothViewModel) {
+    val config = settings.camera
+    val spec = remember(settings.printer, config.aspect) {
+        (settings.printer ?: PrinterProfile.preview()).printSpec(config.aspect)
+    }
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val activity = LocalActivity.current
@@ -87,9 +97,10 @@ internal fun CameraScreen(config: CameraSettings, model: BoothViewModel) {
     var timerTask by remember { mutableStateOf<Job?>(null) }
     var photoFailed by remember { mutableStateOf(false) }
     val launchPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permission = it }
-    val controller = remember(context, config.resolution) {
+    val controller = remember(context, config.resolution, config.printPreview, retry) {
         LifecycleCameraController(context).apply {
-            setEnabledUseCases(CameraController.IMAGE_CAPTURE)
+            setEnabledUseCases(if (config.printPreview) CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS
+                else CameraController.IMAGE_CAPTURE)
             imageCaptureMode = ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
             val edge = config.resolution.edge
             imageCaptureResolutionSelector = ResolutionSelector.Builder().setResolutionStrategy(
@@ -174,30 +185,43 @@ internal fun CameraScreen(config: CameraSettings, model: BoothViewModel) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Ink)) {
-        if (permission) {
-            AndroidView(
-                factory = { PreviewView(it).apply {
-                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                    scaleType = PreviewView.ScaleType.FILL_CENTER
-                    this.controller = controller
-                    preview = this
-                } },
-                update = {
-                    it.controller = controller
-                    it.scaleX = if (config.mirrorPreview) 1f else -1f
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+    var frameFailed by remember(controller) { mutableStateOf(false) }
+    val frame = if (permission && config.printPreview) livePrintFrame(controller, settings, spec) {
+        model.report("live print preview", it)
+        frameFailed = true
+    } else null
+
+    Box(Modifier.fillMaxSize()) {
+        PhotoFrame(spec, config.printPreview) {
+            if (permission) {
+                AndroidView(
+                    factory = { PreviewView(it).apply {
+                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                        scaleType = PreviewView.ScaleType.FILL_CENTER
+                        this.controller = controller
+                        preview = this
+                    } },
+                    update = {
+                        it.controller = controller
+                        it.scaleX = if (config.mirrorPreview) 1f else -1f
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (config.printPreview) {
+                    Box(Modifier.fillMaxSize().background(Ink)) {
+                        frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                    }
+                }
+            }
         }
-        if (!permission || failed) {
+        if (!permission || failed || frameFailed) {
             Column(
                 Modifier.align(Alignment.Center).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(if (permission) tr("Камера недоступна", "Camera unavailable")
-                    else tr("Разрешите доступ к камере", "Allow camera access"), color = Paper, textAlign = TextAlign.Center)
+                    else tr("Разрешите доступ к камере", "Allow camera access"), modifier = Modifier.background(Ink).padding(6.dp), color = Paper, textAlign = TextAlign.Center)
                 Button(onClick = {
                     if (permission) retry++
                     else if (requested && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)) {
@@ -218,7 +242,7 @@ internal fun CameraScreen(config: CameraSettings, model: BoothViewModel) {
                     color = Paper, modifier = Modifier.background(Ink).padding(10.dp))
                 VisitorButton(
                     Symbol.CAMERA, tr("Сделать снимок", "Take photo"), primary = true,
-                    enabled = bound && running && captureFile == null,
+                    enabled = bound && running && (!config.printPreview || frame != null) && captureFile == null,
                 ) {
                     val file = model.beginCapture() ?: return@VisitorButton
                     captureFile = file

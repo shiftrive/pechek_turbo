@@ -16,6 +16,29 @@ import pechek.turbo.settings.StyleSettings
 import pechek.turbo.storage.BitmapCodec
 import java.io.File
 
+internal fun PrinterProfile.printSpec(aspect: PhotoAspect) = PrintSpec(
+    printWidth = imageWidth,
+    aspectWidth = aspect.width,
+    aspectHeight = aspect.height,
+    marginLeft = dots(sideMm),
+    marginRight = dots(sideMm),
+    marginTop = dots(topMm),
+    marginBottom = dots(bottomMm),
+)
+
+internal fun renderPrintPhoto(
+    source: Raster, spec: PrintSpec, preset: PrintPreset, style: StyleSettings, check: () -> Unit,
+): Raster {
+    val scaled = ImageProcessor.cropResize(source, spec.printWidth, spec.printHeight, check)
+    val photo = ImageProcessor.renderPreset(ImageProcessor.grayscale(scaled, check), preset, style.filter, check)
+    if (style.invert) {
+        for (index in photo.pixels.indices) {
+            photo.pixels[index] = if (photo.pixels[index] == ImageProcessor.BLACK) ImageProcessor.WHITE else ImageProcessor.BLACK
+        }
+    }
+    return photo
+}
+
 class PrintRenderer(private val context: Context) {
     suspend fun render(
         file: File?,
@@ -29,22 +52,8 @@ class PrintRenderer(private val context: Context) {
         }
         return withContext(Dispatchers.Default) {
             val check = { ensureActive() }
-            val spec = PrintSpec(
-                printWidth = profile.imageWidth,
-                aspectWidth = aspect.width,
-                aspectHeight = aspect.height,
-                marginLeft = profile.dots(profile.sideMm),
-                marginRight = profile.dots(profile.sideMm),
-                marginTop = profile.dots(profile.topMm),
-                marginBottom = profile.dots(profile.bottomMm),
-            )
-            val scaled = ImageProcessor.cropResize(source, spec.printWidth, spec.printHeight, check)
-            val photo = ImageProcessor.renderPreset(ImageProcessor.grayscale(scaled, check), preset, style.filter, check)
-            if (style.invert) {
-                for (index in photo.pixels.indices) {
-                    photo.pixels[index] = if (photo.pixels[index] == ImageProcessor.BLACK) ImageProcessor.WHITE else ImageProcessor.BLACK
-                }
-            }
+            val spec = profile.printSpec(aspect)
+            val photo = renderPrintPhoto(source, spec, preset, style, check)
             ReceiptRenderer.compose(photo, spec, check)
         }
     }

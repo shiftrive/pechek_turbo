@@ -1,0 +1,39 @@
+package pechek.turbo.printer
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import pechek.turbo.imageprocessing.ImageProcessor.BLACK
+import pechek.turbo.imageprocessing.ImageProcessor.WHITE
+import pechek.turbo.imageprocessing.PrintPreset
+import pechek.turbo.imageprocessing.Raster
+import pechek.turbo.receiptrenderer.ReceiptRenderer
+import pechek.turbo.settings.PhotoAspect
+import pechek.turbo.settings.StyleSettings
+
+class PrintFrameTest {
+    @Test fun livePhotoAndPaperUseTheSameCropAndDotGrid() {
+        val profile = PrinterProfile(dotWidth = 160, sideMm = 1, topMm = 2, bottomMm = 3)
+        val preset = PrintPreset.GRAPHIC
+        for (aspect in PhotoAspect.entries) {
+            val spec = profile.printSpec(aspect)
+            val width = spec.printWidth
+            val height = spec.printHeight
+            // Simulate content outside the camera viewport on each side.
+            val sensor = Raster(width + 40, height, IntArray((width + 40) * height) { index ->
+                val x = index % (width + 40)
+                if (x in 20 until 20 + width / 2) BLACK else WHITE
+            })
+            val frame = renderPrintPhoto(sensor, spec, preset, StyleSettings(preset.defaults, invert = true)) {}
+            val expected = IntArray(width) { if (it < width / 2) WHITE else BLACK }
+            val receipt = ReceiptRenderer.compose(frame, spec)
+            assertEquals(profile.dotWidth, receipt.width)
+            assertEquals(height + spec.marginTop + spec.marginBottom, receipt.height)
+            for (y in 0 until height) {
+                assertArrayEquals(expected, frame.pixels.copyOfRange(y * width, (y + 1) * width))
+                val offset = (y + spec.marginTop) * receipt.width + spec.marginLeft
+                assertArrayEquals(expected, receipt.pixels.copyOfRange(offset, offset + width))
+            }
+        }
+    }
+}

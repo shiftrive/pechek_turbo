@@ -58,8 +58,8 @@ class MainActivity : ComponentActivity() {
                     Surface(Modifier.fillMaxSize()) {
                         if (config == null) Box(Modifier.fillMaxSize())
                         else when (val page = screen) {
-                            BoothScreen.Camera -> CameraScreen(config.camera, model)
-                            is BoothScreen.Review -> ReviewScreen(page, config.camera, model)
+                            BoothScreen.Camera -> CameraScreen(config, model)
+                            is BoothScreen.Review -> ReviewScreen(page, config, model)
                             is BoothScreen.Printing -> PrintingScreen(page.state)
                             BoothScreen.Settings -> SettingsScreen(config, model)
                         }
