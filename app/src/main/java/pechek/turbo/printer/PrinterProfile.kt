@@ -1,9 +1,15 @@
 package pechek.turbo.printer
 
 import org.json.JSONObject
+import pechek.turbo.printer.ethernet.SAM4S_ADDRESS
+import pechek.turbo.printer.ethernet.SAM4S_PORT
 import java.util.UUID
 
-enum class Transport { TCP, SPP, BLE, USB, USB_SERIAL, SUNMI }
+enum class Transport {
+    TCP, SPP, BLE, USB, USB_SERIAL, SUNMI, DIRECT_ETHERNET;
+
+    val usesUsb get() = this == USB || this == USB_SERIAL || this == DIRECT_ETHERNET
+}
 enum class RasterMode(val label: String) {
     RASTER("GS v 0"), GRAPHICS("GS ( L"), COLUMN("ESC *")
 }
@@ -68,6 +74,7 @@ data class PrinterProfile(
             Transport.SPP, Transport.BLE -> require(address.matches(Regex("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")))
             Transport.USB, Transport.USB_SERIAL -> require(address.matches(Regex("(?i)[0-9a-f]{4}:[0-9a-f]{4}(/[^/]+)?")))
             Transport.SUNMI -> require(address == "internal")
+            Transport.DIRECT_ETHERNET -> require(address == SAM4S_ADDRESS && port == SAM4S_PORT)
             Transport.TCP -> require(address.length <= 253 && address.matches(Regex("[A-Za-z0-9.:%_-]+")))
         }
     }
@@ -105,6 +112,16 @@ data class PrinterProfile(
                 ),
             ).also { it.validate() }
         }
+
+        fun sam4sDirect(id: String = "sam4s-ellix-50d-direct") = PrinterProfile(
+            id = id,
+            name = "SAM4S ELLIX 50D",
+            manufacturer = "SAM4S",
+            model = "ELLIX 50D",
+            transport = Transport.DIRECT_ETHERNET,
+            address = SAM4S_ADDRESS,
+            port = SAM4S_PORT,
+        )
 
         fun preview() = PrinterProfile(name = "58 mm", address = "localhost")
     }

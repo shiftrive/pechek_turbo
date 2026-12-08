@@ -137,7 +137,7 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
                 awaitingUsb = null
                 if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) &&
                     runCatching { model.app.connections.hasUsbPermission(target) }.getOrDefault(false)) {
-                    candidates = candidates.filter { it.transport != Transport.USB && it.transport != Transport.USB_SERIAL } +
+                    candidates = candidates.filterNot { it.transport.usesUsb } +
                         model.app.discovery.usbDevices()
                     model.probe(target)
                 } else issue = PrinterIssue.PERMISSION
@@ -145,7 +145,7 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
         }
         val usbReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
-                candidates = candidates.filter { it.transport != Transport.USB && it.transport != Transport.USB_SERIAL } +
+                candidates = candidates.filterNot { it.transport.usesUsb } +
                     model.app.discovery.usbDevices()
             }
         }
@@ -161,9 +161,10 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
     }
 
     fun connect(profile: PrinterProfile) {
+        if (awaitingUsb != null) return
         issue = null
         when (profile.transport) {
-            Transport.USB, Transport.USB_SERIAL -> {
+            Transport.USB, Transport.USB_SERIAL, Transport.DIRECT_ETHERNET -> {
                 try {
                     if (model.app.connections.hasUsbPermission(profile)) model.probe(profile)
                     else {
@@ -213,6 +214,8 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
             when {
                 result.running -> tr("Проверка соединения…", "Checking connection…")
                 result.issue != null -> result.issue.label()
+                result.sentTestLine -> tr("Тестовая строка передана", "Test line sent")
+                active.transport == Transport.DIRECT_ETHERNET -> tr("SAM4S ответил по TCP", "SAM4S accepted the TCP connection")
                 active.transport == Transport.SUNMI || active.capabilities.status != StatusProtocol.NONE -> tr("Принтер ответил", "Printer responded")
                 active.transport == Transport.BLE -> tr("Характеристика печати найдена", "Print characteristic found")
                 else -> tr("Соединение проверено", "Connection checked")
@@ -223,6 +226,11 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
                 Text(tr("Подключиться", "Connect"))
             }
             TextButton(onClick = { deleting = active }) { Text(tr("Удалить профиль", "Delete profile")) }
+        }
+        if (active.transport == Transport.DIRECT_ETHERNET && result != null &&
+            !result.running && result.issue == null && awaitingUsb == null
+        ) {
+            OutlinedButton(onClick = { model.probe(active, testLine = true) }) { Text(tr("Проверить строкой", "Send test line")) }
         }
         TestPrint(config, model)
         HorizontalDivider()
@@ -239,7 +247,7 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { startScan(Scan.NETWORK) }) { Text(tr("Локальная сеть", "Local network")) }
             OutlinedButton(onClick = {
-                candidates = candidates.filter { it.transport != Transport.USB && it.transport != Transport.USB_SERIAL } +
+                candidates = candidates.filterNot { it.transport.usesUsb } +
                     model.app.discovery.usbDevices()
             }) { Text("USB") }
         }
@@ -251,9 +259,29 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
         }
     }
     if (candidates.isNotEmpty()) {
-        Text(tr("Выберите устройство, если его интерфейс поддерживает команды ESC/POS.",
-            "Select a device if its interface supports ESC/POS."), style = MaterialTheme.typography.bodySmall)
+        if (candidates.any { it.transport != Transport.DIRECT_ETHERNET }) {
+            Text(tr("Выберите устройство, если его интерфейс поддерживает команды ESC/POS.",
+                "Select a device if its interface supports ESC/POS."), style = MaterialTheme.typography.bodySmall)
+        }
         for (item in candidates) {
+            if (item.transport == Transport.DIRECT_ETHERNET) {
+                val saved = config.profiles.firstOrNull { it.transport == Transport.DIRECT_ETHERNET }
+                TextButton(onClick = {
+                    val profile = saved ?: PrinterProfile.sam4sDirect()
+                    model.update {
+                        val existing = it.profiles.firstOrNull { entry -> entry.transport == Transport.DIRECT_ETHERNET }
+                        if (existing != null) it.copy(activeId = existing.id)
+                        else it.saveProfile(profile).copy(activeId = profile.id)
+                    }
+                    connect(profile)
+                }, enabled = probe?.running != true && awaitingUsb == null) {
+                    Column {
+                        Text(tr("Подключить SAM4S по кабелю", "Connect wired SAM4S"))
+                        Text(item.name, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                continue
+            }
             val kind = when {
                 item.transport == Transport.SPP && item.paired -> tr("Сопряжённое устройство", "Paired device")
                 item.transport == Transport.SPP -> tr("Требуется сопряжение", "Pairing required")
@@ -338,18 +366,22 @@ private fun ConnectionEditor(
             when {
                 old.transport == type -> old
                 type == Transport.SUNMI -> applyTemplate(old, Template.SUNMI)
+                type == Transport.DIRECT_ETHERNET -> PrinterProfile.sam4sDirect(old.id)
                 old.transport == Transport.SUNMI -> old.copy(transport = type, address = "", driver = "escpos")
+                old.transport == Transport.DIRECT_ETHERNET -> old.copy(transport = type, address = "", port = 9100)
                 else -> old.copy(transport = type, address = "",
                     capabilities = old.capabilities.copy(status = if (type == Transport.BLE) StatusProtocol.NONE else old.capabilities.status))
             }
         }
     }
-    if (profile.transport != Transport.SUNMI) OutlinedTextField(profile.address, { value -> edit { it.copy(address = value.trim().take(253)) } },
+    if (profile.transport == Transport.DIRECT_ETHERNET) {
+        Text("${profile.address}:${profile.port} · UGREEN CM475", style = MaterialTheme.typography.bodySmall)
+    } else if (profile.transport != Transport.SUNMI) OutlinedTextField(profile.address, { value -> edit { it.copy(address = value.trim().take(253)) } },
         label = { Text(when (profile.transport) {
             Transport.TCP -> tr("IP-адрес или имя в локальной сети", "IP address or local host name")
             Transport.USB, Transport.USB_SERIAL -> tr("USB VID:PID[/серийный номер]", "USB VID:PID[/serial]")
             Transport.SPP, Transport.BLE -> tr("MAC-адрес", "MAC address")
-            Transport.SUNMI -> ""
+            Transport.SUNMI, Transport.DIRECT_ETHERNET -> ""
         }) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     if (profile.transport == Transport.TCP) {
         NumberInput(tr("Порт RAW", "RAW port"), profile.port, 1..65535) { value -> edit { it.copy(port = value) } }
@@ -397,7 +429,8 @@ private fun applyTemplate(profile: PrinterProfile, template: Template): PrinterP
 
 @Composable
 private fun transportLabels() = listOf(tr("TCP/IP · Wi-Fi или Ethernet", "TCP/IP · Wi-Fi or Ethernet"),
-    "Bluetooth Classic (SPP)", "Bluetooth Low Energy", "USB OTG", "USB Serial", tr("Встроенный SUNMI", "Built-in SUNMI"))
+    "Bluetooth Classic (SPP)", "Bluetooth Low Energy", "USB OTG", "USB Serial",
+    tr("Встроенный SUNMI", "Built-in SUNMI"), tr("Прямой Ethernet", "Direct Ethernet"))
 
 @Composable
 internal fun PrintParameters(config: BoothSettings, model: BoothViewModel) {

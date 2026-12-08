@@ -120,7 +120,7 @@ internal fun imageCommands(raster: PackedRaster, capabilities: PrinterCapabiliti
 }
 
 internal class PrinterManager(
-    factory: ConnectionFactory,
+    private val factory: ConnectionFactory,
     vendorDrivers: List<PrinterDriver> = emptyList(),
 ) {
     private val drivers = (listOf(EscPosDriver(factory)) + vendorDrivers).associateBy { it.id }
@@ -131,6 +131,13 @@ internal class PrinterManager(
 
     suspend fun probe(profile: PrinterProfile) = withContext(Dispatchers.IO) {
         channel.withLock { driver(profile).probe(profile) }
+    }
+
+    suspend fun testDirectEthernet(profile: PrinterProfile) = withContext(Dispatchers.IO) {
+        require(profile.transport == Transport.DIRECT_ETHERNET)
+        channel.withLock {
+            factory.open(profile).use { it.write("Ethernet print test\n".toByteArray(Charsets.US_ASCII)) }
+        }
     }
 
     suspend fun print(profile: PrinterProfile, raster: PackedRaster, beforeTransfer: suspend () -> Unit): PrintCompletion =

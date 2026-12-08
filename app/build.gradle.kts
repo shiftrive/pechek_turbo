@@ -8,12 +8,16 @@ android {
     namespace = "pechek.turbo"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
+    ndkVersion = "27.3.13750724"
+    externalNativeBuild {
+        ndkBuild { path = file("src/main/jni/Android.mk") }
+    }
     defaultConfig {
         applicationId = "pechek.turbo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

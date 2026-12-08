@@ -1,0 +1,4 @@
+https://github.com/lwip-tcpip/lwip
+STABLE-2_2_1_RELEASE
+77dcd25a72509eb83f72b033d219b1d40cd8eb95
+Unmodified headers and source files needed for the IPv4 raw TCP port.

@@ -16,6 +16,8 @@ import androidx.core.content.ContextCompat
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import kotlinx.coroutines.delay
+import pechek.turbo.printer.ethernet.DirectEthernetConnection
+import pechek.turbo.printer.ethernet.isAsix88179A
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -89,6 +91,12 @@ class ConnectionFactory(private val context: Context) {
             if (profile.transport == Transport.SPP) openSpp(device) else BleConnection.open(context, device)
         }
         Transport.USB, Transport.USB_SERIAL -> openUsb(profile)
+        Transport.DIRECT_ETHERNET -> {
+            profile.validate()
+            val (manager, device) = usbDevice(profile)
+            if (!manager.hasPermission(device)) throw PrinterException(PrinterIssue.PERMISSION, "USB Host permission for ASIX AX88179A")
+            DirectEthernetConnection.open(manager, device, profile.port)
+        }
         Transport.SUNMI -> throw PrinterException(PrinterIssue.UNREACHABLE, "Select the SUNMI vendor driver")
     }
 
@@ -126,6 +134,11 @@ class ConnectionFactory(private val context: Context) {
 
     private fun usbDevice(profile: PrinterProfile, forPermission: Boolean = false): Pair<UsbManager, UsbDevice> {
         val manager = context.usb() ?: throw PrinterException(PrinterIssue.USB_MISSING)
+        if (profile.transport == Transport.DIRECT_ETHERNET) {
+            val adapter = manager.deviceList.values.singleOrNull { it.isAsix88179A }
+                ?: throw PrinterException(PrinterIssue.USB_MISSING, "ASIX AX88179A adapter missing or ambiguous")
+            return manager to adapter
+        }
         val candidates = manager.deviceList.values.filter { it.usbId().equals(profile.address.substringBefore('/'), ignoreCase = true) }
         val device = if ('/' in profile.address) {
             candidates.firstOrNull { it.usbAddress(manager).equals(profile.address, ignoreCase = false) }

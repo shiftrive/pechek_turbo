@@ -31,7 +31,12 @@ internal sealed interface BoothScreen {
     data object Settings : BoothScreen
 }
 
-internal data class ProbeResult(val profileId: String, val running: Boolean = false, val issue: PrinterIssue? = null)
+internal data class ProbeResult(
+    val profileId: String,
+    val running: Boolean = false,
+    val issue: PrinterIssue? = null,
+    val sentTestLine: Boolean = false,
+)
 
 internal class BoothViewModel(application: Application) : AndroidViewModel(application) {
     val app = application as TurboApplication
@@ -148,13 +153,13 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun probe(profile: PrinterProfile) {
+    fun probe(profile: PrinterProfile, testLine: Boolean = false) {
         if (mutableProbe.value?.running == true) return
         mutableProbe.value = ProbeResult(profile.id, running = true)
         viewModelScope.launch {
             guard("connect", { mutableProbe.value = ProbeResult(profile.id, issue = it) }) {
-                app.printer.probe(profile)
-                mutableProbe.value = ProbeResult(profile.id)
+                if (testLine) app.printer.testDirectEthernet(profile) else app.printer.probe(profile)
+                mutableProbe.value = ProbeResult(profile.id, sentTestLine = testLine)
             }
         }
     }

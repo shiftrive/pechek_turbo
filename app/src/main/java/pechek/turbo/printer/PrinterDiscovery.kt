@@ -24,6 +24,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import pechek.turbo.printer.ethernet.SAM4S_ADDRESS
+import pechek.turbo.printer.ethernet.SAM4S_PORT
+import pechek.turbo.printer.ethernet.isAsix88179A
 import kotlin.coroutines.resume
 
 data class PrinterCandidate(
@@ -41,6 +44,8 @@ class PrinterDiscovery(private val context: Context) {
             val address = device.usbAddress(manager)
             val name = device.productName ?: "USB $address"
             buildList {
+                if (device.isAsix88179A) add(PrinterCandidate("UGREEN CM475 · AX88179A",
+                    Transport.DIRECT_ETHERNET, SAM4S_ADDRESS, SAM4S_PORT))
                 if (findPrinterUsbInterface(device) != null) add(PrinterCandidate(name, Transport.USB, address))
                 if (UsbSerialProber.getDefaultProber().probeDevice(device) != null) {
                     add(PrinterCandidate(name, Transport.USB_SERIAL, address))
