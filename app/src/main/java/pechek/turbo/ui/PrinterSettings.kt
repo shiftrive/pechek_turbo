@@ -71,6 +71,7 @@ private enum class Template(val label: String) {
 internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val wired by model.cable.collectAsStateWithLifecycle()
     val probe by model.probe.collectAsStateWithLifecycle()
     var candidates by remember { mutableStateOf(model.app.discovery.usbDevices()) }
     var search by remember { mutableStateOf<Scan?>(null) }
@@ -215,7 +216,7 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
                 result.running -> tr("Проверка соединения…", "Checking connection…")
                 result.issue != null -> result.issue.label()
                 result.sentTestLine -> tr("Тестовая строка передана", "Test line sent")
-                active.transport == Transport.DIRECT_ETHERNET -> tr("SAM4S ответил по TCP", "SAM4S accepted the TCP connection")
+                active.transport == Transport.DIRECT_ETHERNET -> tr("Устройство ответило по TCP", "Device accepted the TCP connection")
                 active.transport == Transport.SUNMI || active.capabilities.status != StatusProtocol.NONE -> tr("Принтер ответил", "Printer responded")
                 active.transport == Transport.BLE -> tr("Характеристика печати найдена", "Print characteristic found")
                 else -> tr("Соединение проверено", "Connection checked")
@@ -258,30 +259,27 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
             Text(tr("Настройки Bluetooth Android", "Android Bluetooth settings"))
         }
     }
+    if (wired.running || wired.completed || wired.issue != null || candidates.any { it.transport == Transport.DIRECT_ETHERNET }) {
+        Text("UGREEN CM475 · AX88179A", style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { model.pollCable(force = true) }, enabled = !wired.running) {
+            Text(if (wired.running) tr("Идёт поиск по кабелю…", "Searching the cable…")
+                else tr("Найти по кабелю", "Find wired printers"))
+        }
+        wired.issue?.let { Text(it.label()) }
+        if (wired.completed && wired.endpoints.isEmpty()) Text(tr("Порты печати не обнаружены", "No print ports found"))
+        for (endpoint in wired.endpoints) {
+            TextButton(onClick = { model.selectCable(endpoint) }) {
+                Text("${endpoint.address}:${endpoint.port} · ${endpoint.peer.mac}")
+            }
+        }
+    }
     if (candidates.isNotEmpty()) {
         if (candidates.any { it.transport != Transport.DIRECT_ETHERNET }) {
             Text(tr("Выберите устройство, если его интерфейс поддерживает команды ESC/POS.",
                 "Select a device if its interface supports ESC/POS."), style = MaterialTheme.typography.bodySmall)
         }
         for (item in candidates) {
-            if (item.transport == Transport.DIRECT_ETHERNET) {
-                val saved = config.profiles.firstOrNull { it.transport == Transport.DIRECT_ETHERNET }
-                TextButton(onClick = {
-                    val profile = saved ?: PrinterProfile.sam4sDirect()
-                    model.update {
-                        val existing = it.profiles.firstOrNull { entry -> entry.transport == Transport.DIRECT_ETHERNET }
-                        if (existing != null) it.copy(activeId = existing.id)
-                        else it.saveProfile(profile).copy(activeId = profile.id)
-                    }
-                    connect(profile)
-                }, enabled = probe?.running != true && awaitingUsb == null) {
-                    Column {
-                        Text(tr("Подключить SAM4S по кабелю", "Connect wired SAM4S"))
-                        Text(item.name, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                continue
-            }
+            if (item.transport == Transport.DIRECT_ETHERNET) continue
             val kind = when {
                 item.transport == Transport.SPP && item.paired -> tr("Сопряжённое устройство", "Paired device")
                 item.transport == Transport.SPP -> tr("Требуется сопряжение", "Pairing required")
@@ -374,16 +372,15 @@ private fun ConnectionEditor(
             }
         }
     }
-    if (profile.transport == Transport.DIRECT_ETHERNET) {
-        Text("${profile.address}:${profile.port} · UGREEN CM475", style = MaterialTheme.typography.bodySmall)
-    } else if (profile.transport != Transport.SUNMI) OutlinedTextField(profile.address, { value -> edit { it.copy(address = value.trim().take(253)) } },
+    if (profile.transport != Transport.SUNMI) OutlinedTextField(profile.address, { value -> edit { it.copy(address = value.trim().take(253)) } },
         label = { Text(when (profile.transport) {
             Transport.TCP -> tr("IP-адрес или имя в локальной сети", "IP address or local host name")
             Transport.USB, Transport.USB_SERIAL -> tr("USB VID:PID[/серийный номер]", "USB VID:PID[/serial]")
             Transport.SPP, Transport.BLE -> tr("MAC-адрес", "MAC address")
-            Transport.SUNMI, Transport.DIRECT_ETHERNET -> ""
+            Transport.DIRECT_ETHERNET -> tr("IPv4 принтера", "Printer IPv4")
+            Transport.SUNMI -> ""
         }) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    if (profile.transport == Transport.TCP) {
+    if (profile.transport == Transport.TCP || profile.transport == Transport.DIRECT_ETHERNET) {
         NumberInput(tr("Порт RAW", "RAW port"), profile.port, 1..65535) { value -> edit { it.copy(port = value) } }
     }
     if (profile.transport == Transport.USB_SERIAL) {

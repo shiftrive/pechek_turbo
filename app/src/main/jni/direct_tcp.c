@@ -110,7 +110,7 @@ static err_t on_receive(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t er
 
 JNIEXPORT jboolean JNICALL
 Java_pechek_turbo_printer_ethernet_NativeDirectTcp_start(
-        JNIEnv *env, jobject receiver, jbyteArray mac, jint seed, jint printer_port) {
+        JNIEnv *env, jobject receiver, jbyteArray mac, jint seed, jint local_ip, jint peer_ip, jint printer_port) {
     (void)receiver;
     if (session.attached || (*env)->GetArrayLength(env, mac) != ETH_HWADDR_LEN ||
         printer_port < 1 || printer_port > 65535) return JNI_FALSE;
@@ -125,7 +125,7 @@ Java_pechek_turbo_printer_ethernet_NativeDirectTcp_start(
     if ((*env)->ExceptionCheck(env)) return JNI_FALSE;
 
     ip4_addr_t local, mask, gateway;
-    IP4_ADDR(&local, 192, 168, 0, 241);
+    ip4_addr_set_u32(&local, lwip_htonl((uint32_t)local_ip));
     IP4_ADDR(&mask, 255, 255, 255, 0);
     IP4_ADDR(&gateway, 0, 0, 0, 0);
     if (!netif_add(&session.interface, &local, &mask, &gateway, hardware_address,
@@ -139,7 +139,7 @@ Java_pechek_turbo_printer_ethernet_NativeDirectTcp_start(
     if (!session.tcp) return JNI_FALSE;
     ip_addr_t address, peer;
     ip_addr_copy_from_ip4(address, local);
-    IP_ADDR4(&peer, 192, 168, 0, 253);
+    ip_addr_set_ip4_u32(&peer, lwip_htonl((uint32_t)peer_ip));
     tcp_bind_netif(session.tcp, &session.interface);
     if (tcp_bind(session.tcp, &address, 0) != ERR_OK) return JNI_FALSE;
     tcp_nagle_disable(session.tcp);

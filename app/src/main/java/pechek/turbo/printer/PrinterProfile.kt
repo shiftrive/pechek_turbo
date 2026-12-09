@@ -1,6 +1,7 @@
 package pechek.turbo.printer
 
 import org.json.JSONObject
+import pechek.turbo.printer.ethernet.ipv4
 import pechek.turbo.printer.ethernet.SAM4S_ADDRESS
 import pechek.turbo.printer.ethernet.SAM4S_PORT
 import java.util.UUID
@@ -52,6 +53,7 @@ data class PrinterProfile(
     val baudRate: Int = 9600,
     val densityStep: Int = 0,
     val speedLevel: Int = 0,
+    val peerMac: String = "",
     val capabilities: PrinterCapabilities = PrinterCapabilities(),
 ) {
     fun dots(mm: Int): Int = (mm * dpi / 25.4 + 0.5).toInt()
@@ -74,14 +76,14 @@ data class PrinterProfile(
             Transport.SPP, Transport.BLE -> require(address.matches(Regex("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")))
             Transport.USB, Transport.USB_SERIAL -> require(address.matches(Regex("(?i)[0-9a-f]{4}:[0-9a-f]{4}(/[^/]+)?")))
             Transport.SUNMI -> require(address == "internal")
-            Transport.DIRECT_ETHERNET -> require(address == SAM4S_ADDRESS && port == SAM4S_PORT)
+            Transport.DIRECT_ETHERNET -> require(ipv4(address) != null && (peerMac.isEmpty() || peerMac.matches(Regex("([0-9a-f]{2}:){5}[0-9a-f]{2}"))))
             Transport.TCP -> require(address.length <= 253 && address.matches(Regex("[A-Za-z0-9.:%_-]+")))
         }
     }
 
     fun toJson() = JSONObject().apply {
         put("id", id); put("name", name); put("manufacturer", manufacturer); put("model", model)
-        put("transport", transport.name); put("address", address); put("port", port); put("driver", driver)
+        put("peerMac", peerMac); put("transport", transport.name); put("address", address); put("port", port); put("driver", driver)
         put("paper", paperMm); put("width", dotWidth); put("dpi", dpi)
         put("side", sideMm); put("top", topMm); put("bottom", bottomMm); put("feed", feedMm)
         put("copies", copies); put("cut", autoCut); put("baud", baudRate)
@@ -96,7 +98,7 @@ data class PrinterProfile(
             PrinterProfile(
                 id = getString("id"), name = getString("name"),
                 manufacturer = optString("manufacturer"), model = optString("model"),
-                transport = Transport.valueOf(getString("transport")), address = getString("address"),
+                peerMac = optString("peerMac"), transport = Transport.valueOf(getString("transport")), address = getString("address"),
                 port = optInt("port", 9100), driver = optString("driver", "escpos"),
                 paperMm = optInt("paper", 58), dotWidth = optInt("width", 384), dpi = optInt("dpi", 203),
                 sideMm = optInt("side", 2), topMm = optInt("top", 3), bottomMm = optInt("bottom", 5),

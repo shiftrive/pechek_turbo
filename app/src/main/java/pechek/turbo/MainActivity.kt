@@ -19,6 +19,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pechek.turbo.camera.CameraScreen
 import pechek.turbo.camera.Finger
@@ -67,6 +72,14 @@ class MainActivity : ComponentActivity() {
                     BackHandler(enabled = screen != BoothScreen.Camera) {
                         if (screen !is BoothScreen.Printing) model.camera()
                     }
+                }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    model.pollCable()
+                    delay(2000)
                 }
             }
         }

@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import pechek.turbo.TurboApplication
+import android.os.SystemClock
+import pechek.turbo.printer.Transport
+import pechek.turbo.printer.ethernet.CableEndpoint
+import pechek.turbo.printer.ethernet.withCableDiscovery
 import pechek.turbo.printer.JobState
 import pechek.turbo.printer.PrintJob
 import pechek.turbo.printer.PrinterException
@@ -38,6 +42,13 @@ internal data class ProbeResult(
     val sentTestLine: Boolean = false,
 )
 
+internal data class CableSearch(
+    val running: Boolean = false,
+    val endpoints: List<CableEndpoint> = emptyList(),
+    val issue: PrinterIssue? = null,
+    val completed: Boolean = false,
+)
+
 internal class BoothViewModel(application: Application) : AndroidViewModel(application) {
     val app = application as TurboApplication
     private val mutableScreen = MutableStateFlow<BoothScreen>(BoothScreen.Camera)
@@ -56,7 +67,63 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
     init {
         viewModelScope.launch {
             guard("queue startup", { mutableSettingsIssue.value = it }) { app.queue.resumePending() }
-            settings.first { it != null }?.printer?.let(::probe)
+            settings.first { it != null }?.printer?.takeUnless { it.transport == Transport.DIRECT_ETHERNET }?.let(::probe)
+        }
+    }
+
+    private val mutableCable = MutableStateFlow(CableSearch())
+    val cable = mutableCable.asStateFlow()
+    private var adapterId: Int? = null
+    private var scanJob: Job? = null
+    private var requestedCablePermission = false
+    private var nextSearch = 0L
+
+    fun pollCable(force: Boolean = false) {
+        val config = settings.value ?: return
+        val adapter = app.connections.cableAdapterId()
+        if (adapter != adapterId) {
+            scanJob?.cancel()
+            scanJob = null
+            adapterId = adapter
+            nextSearch = 0L
+            requestedCablePermission = false
+            mutableCable.value = CableSearch()
+        }
+        if (adapter == null || scanJob?.isActive == true) return
+        val profile = PrinterProfile.sam4sDirect()
+        try {
+            if (!app.connections.hasUsbPermission(profile)) {
+                if (force || (!requestedCablePermission && (config.printer == null || config.printer?.transport == Transport.DIRECT_ETHERNET))) {
+                    requestedCablePermission = true
+                    app.connections.requestUsbPermission(profile)
+                }
+                mutableCable.value = CableSearch(issue = PrinterIssue.PERMISSION)
+                return
+            }
+        } catch (error: Exception) {
+            mutableCable.value = CableSearch(issue = (error as? PrinterException)?.issue ?: PrinterIssue.PERMISSION)
+            return
+        }
+        if (!force && (SystemClock.elapsedRealtime() < nextSearch || jobs.value.any { it.state.active })) return
+        scanJob = viewModelScope.launch {
+            mutableCable.value = CableSearch(running = true)
+            nextSearch = SystemClock.elapsedRealtime() + 30_000
+            guard("direct Ethernet discovery", { mutableCable.value = CableSearch(issue = it) }) {
+                val found = app.printer.discoverCable(config.profiles)
+                if (adapter != app.connections.cableAdapterId()) return@guard
+                if (found.isNotEmpty()) {
+                    app.settings.update { it.withCableDiscovery(found) }
+                    nextSearch = SystemClock.elapsedRealtime() + 120_000
+                }
+                mutableCable.value = CableSearch(endpoints = found, completed = true)
+            }
+        }
+    }
+
+    fun selectCable(endpoint: CableEndpoint) {
+        update { config ->
+            val profile = endpoint.profile(config.profiles)
+            config.saveProfile(profile).copy(activeId = profile.id)
         }
     }
 

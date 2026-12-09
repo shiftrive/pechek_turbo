@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import kotlinx.coroutines.delay
+import pechek.turbo.printer.ethernet.CableEndpoint
 import pechek.turbo.printer.ethernet.DirectEthernetConnection
 import pechek.turbo.printer.ethernet.isAsix88179A
 import java.io.Closeable
@@ -63,6 +64,14 @@ internal fun findPrinterUsbInterface(device: UsbDevice): Pair<android.hardware.u
         }
 
 class ConnectionFactory(private val context: Context) {
+    fun cableAdapterId(): Int? = context.usb()?.deviceList?.values?.singleOrNull { it.isAsix88179A }?.deviceId
+
+    internal suspend fun discoverCable(saved: List<PrinterProfile>): List<CableEndpoint> {
+        val (manager, device) = usbDevice(PrinterProfile.sam4sDirect())
+        if (!manager.hasPermission(device)) throw PrinterException(PrinterIssue.PERMISSION)
+        return DirectEthernetConnection.discover(manager, device, saved)
+    }
+
     fun requestUsbPermission(profile: PrinterProfile) {
         val (manager, device) = usbDevice(profile, forPermission = true)
         if (manager.hasPermission(device)) return
@@ -95,7 +104,7 @@ class ConnectionFactory(private val context: Context) {
             profile.validate()
             val (manager, device) = usbDevice(profile)
             if (!manager.hasPermission(device)) throw PrinterException(PrinterIssue.PERMISSION, "USB Host permission for ASIX AX88179A")
-            DirectEthernetConnection.open(manager, device, profile.port)
+            DirectEthernetConnection.open(manager, device, profile)
         }
         Transport.SUNMI -> throw PrinterException(PrinterIssue.UNREACHABLE, "Select the SUNMI vendor driver")
     }

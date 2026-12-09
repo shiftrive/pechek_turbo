@@ -133,6 +133,10 @@ internal class PrinterManager(
         channel.withLock { driver(profile).probe(profile) }
     }
 
+    suspend fun discoverCable(saved: List<PrinterProfile>) = withContext(Dispatchers.IO) {
+        channel.withLock { factory.discoverCable(saved.filter { it.transport == Transport.DIRECT_ETHERNET }) }
+    }
+
     suspend fun testDirectEthernet(profile: PrinterProfile) = withContext(Dispatchers.IO) {
         require(profile.transport == Transport.DIRECT_ETHERNET)
         channel.withLock {

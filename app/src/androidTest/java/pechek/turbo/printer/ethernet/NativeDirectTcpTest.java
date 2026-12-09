@@ -12,9 +12,9 @@ import org.junit.Test;
 public class NativeDirectTcpTest {
     private static final byte[] LOCAL_MAC = {2, 1, 2, 3, 4, 5};
     private static final byte[] PRINTER_MAC = {2, 6, 7, 8, 9, 10};
-    private static final int LOCAL_IP = 0xc0a800f1;
-    private static final int PRINTER_IP = 0xc0a800fd;
-    private static final int PRINTER_PORT = 6001;
+    private static final int LOCAL_IP = 0x0a050407;
+    private static final int PRINTER_IP = 0x0a050406;
+    private static final int PRINTER_PORT = 9100;
     private static final int PRINTER_SEQUENCE = 100_000;
     private static final int TCP_FLAGS_OFFSET = 47;
 
@@ -50,7 +50,7 @@ public class NativeDirectTcpTest {
     }
 
     private static void connect(NativeDirectTcp tcp, int seed) {
-        assertTrue(tcp.start(LOCAL_MAC, seed, PRINTER_PORT));
+        assertTrue(tcp.start(LOCAL_MAC, seed, LOCAL_IP, PRINTER_IP, PRINTER_PORT));
         byte[] buffer = new byte[1514];
         boolean asksForPrinter = false;
         int length;

@@ -16,6 +16,12 @@ internal val UsbDevice.isAsix88179A: Boolean
     get() = vendorId == 0x0b95 && productId == 0x1790 &&
         (version.substringBefore('.').toIntOrNull() ?: 0) >= 2
 
+internal interface CableLink {
+    val mac: ByteArray
+    fun send(frame: ByteArray)
+    fun receive(timeout: Int, onFrame: (ByteArray, Int, Int) -> Unit)
+}
+
 internal class AsixUsbEthernetLink private constructor(
     private val usb: UsbDeviceConnection,
     private val control: UsbInterface,
@@ -25,12 +31,12 @@ internal class AsixUsbEthernetLink private constructor(
     private val input: UsbEndpoint,
     private val output: UsbEndpoint,
     private val parameters: NcmParameters?,
-    val mac: ByteArray,
-) : Closeable {
+    override val mac: ByteArray,
+) : Closeable, CableLink {
     private val receiveBuffer = ByteArray(parameters?.inputSize ?: 1514)
     private var sequence = 0
 
-    fun send(frame: ByteArray) {
+    override fun send(frame: ByteArray) {
         val transfer = parameters?.let { encodeNcmFrame(frame, sequence++, it, output.maxPacketSize) } ?: frame
         val count = usb.bulkTransfer(output, transfer, transfer.size, TRANSFER_TIMEOUT)
         if (count != transfer.size) throw PrinterException(PrinterIssue.CONNECTION, "USB Ethernet write returned $count/${transfer.size}")
@@ -39,7 +45,7 @@ internal class AsixUsbEthernetLink private constructor(
         ) throw PrinterException(PrinterIssue.CONNECTION, "USB Ethernet packet delimiter failed")
     }
 
-    fun receive(timeout: Int, onFrame: (ByteArray, Int, Int) -> Unit) {
+    override fun receive(timeout: Int, onFrame: (ByteArray, Int, Int) -> Unit) {
         val count = usb.bulkTransfer(input, receiveBuffer, receiveBuffer.size, timeout)
         if (count <= 0) return
         if (parameters != null) decodeNcmFrames(receiveBuffer, count, onFrame)
