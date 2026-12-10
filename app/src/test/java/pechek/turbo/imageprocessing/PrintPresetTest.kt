@@ -5,13 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PrintPresetTest {
-    @Test fun stableIdsLabelsAndDefaultsMatchTheSixPrintStyles() {
+    @Test fun stableIdsLabelsAndDefaultsMatchPrintStyles() {
         val expected = listOf(
             ExpectedPreset(PrintPreset.RECEIPT, "receipt", "Чек", 0.03f, 1.15f, 1f, DitherAlgorithm.FLOYD_STEINBERG),
             ExpectedPreset(PrintPreset.SOFT, "soft", "Мягкий", 0.04f, 1f, 1.15f, DitherAlgorithm.FLOYD_STEINBERG),
             ExpectedPreset(PrintPreset.RETRO, "retro", "Ретро", 0.02f, 1.1f, 1f, DitherAlgorithm.ATKINSON),
             ExpectedPreset(PrintPreset.RASTER, "raster", "Растр", 0.02f, 1.1f, 1f, DitherAlgorithm.BAYER),
             ExpectedPreset(PrintPreset.COARSE, "coarse", "Крупный", 0.03f, 1.15f, 1f, DitherAlgorithm.FLOYD_STEINBERG, 2),
+            ExpectedPreset(PrintPreset.ASCII, "ascii", "ASCII", 0f, 1f, 1f, DitherAlgorithm.ASCII),
             ExpectedPreset(PrintPreset.GRAPHIC, "graphic", "Графика", 0f, 1f, 1f, DitherAlgorithm.THRESHOLD),
         )
         assertEquals(expected.map { it.preset }.toSet(), PrintPreset.entries.toSet())
@@ -33,7 +34,7 @@ class PrintPresetTest {
         assertEquals(PrintPreset.RECEIPT, PrintPreset.fromId("unknown-future-preset"))
     }
 
-    @Test fun sixStylesProduceDistinctBinaryImagesWithoutChangingThePreparedGray() {
+    @Test fun stylesProduceDistinctBinaryImagesWithoutChangingThePreparedGray() {
         val source = tonalAndTexturedPattern(64, 64)
         val original = source.values.copyOf()
         val results = PrintPreset.entries.associateWith { preset ->
@@ -59,6 +60,26 @@ class PrintPresetTest {
         for (preset in PrintPreset.entries) {
             assertArrayEquals("${preset.id}: rendering must be repeatable", results.getValue(preset).pixels,
                 ImageProcessor.renderPreset(source, preset).pixels)
+        }
+    }
+
+    @Test fun asciiKeepsOppositeDiagonalStrokesAtTheSameBrightness() {
+        for (rows in listOf("112488", "884211")) {
+            val values = FloatArray(35) { i ->
+                val x = i % 5
+                val y = i / 5
+                if (y < 6 && x < 4 && rows[y].digitToInt(16) and (8 shr x) != 0) 0f else 255f
+            }
+            val result = ImageProcessor.renderPreset(GrayImage(5, 7, values), PrintPreset.ASCII)
+            assertArrayEquals(values.map { if (it == 0f) ImageProcessor.BLACK else ImageProcessor.WHITE }.toIntArray(), result.pixels)
+        }
+    }
+
+    @Test fun asciiPreservesSolidTonesThroughPartialEdgeCells() {
+        for (value in listOf(0f, 255f)) {
+            val image = GrayImage(13, 9, FloatArray(117) { value })
+            val result = ImageProcessor.renderPreset(image, PrintPreset.ASCII)
+            assertArrayEquals(IntArray(117) { if (value == 0f) ImageProcessor.BLACK else ImageProcessor.WHITE }, result.pixels)
         }
     }
 

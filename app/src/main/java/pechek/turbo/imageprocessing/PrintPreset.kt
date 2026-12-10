@@ -12,7 +12,8 @@ enum class PrintPreset(
     RETRO("retro", "Ретро", ProcessingSettings(0.02f, 1.1f, 1f, DitherAlgorithm.ATKINSON)),
     RASTER("raster", "Растр", ProcessingSettings(0.02f, 1.1f, 1f, DitherAlgorithm.BAYER)),
     COARSE("coarse", "Крупный", ProcessingSettings(0.03f, 1.15f, 1f, DitherAlgorithm.FLOYD_STEINBERG), dotScale = 2),
-    GRAPHIC("graphic", "Графика", ProcessingSettings(0f, 1f, 1f, DitherAlgorithm.THRESHOLD));
+    GRAPHIC("graphic", "Графика", ProcessingSettings(0f, 1f, 1f, DitherAlgorithm.THRESHOLD)),
+    ASCII("ascii", "ASCII", ProcessingSettings(0f, 1f, 1f, DitherAlgorithm.ASCII));
 
     companion object {
         fun fromId(id: String?): PrintPreset = entries.find { it.id == id } ?: RECEIPT

@@ -16,7 +16,7 @@ data class GrayImage(val width: Int, val height: Int, val values: FloatArray) {
     init { require(width > 0 && height > 0 && width.toLong() * height == values.size.toLong()) }
 }
 
-enum class DitherAlgorithm { FLOYD_STEINBERG, BAYER, ATKINSON, THRESHOLD }
+enum class DitherAlgorithm { FLOYD_STEINBERG, BAYER, ATKINSON, THRESHOLD, ASCII }
 
 data class ProcessingSettings(
     val brightness: Float = 0.03f,
@@ -177,6 +177,7 @@ object ImageProcessor {
             DitherAlgorithm.FLOYD_STEINBERG -> floydSteinbergInPlace(corrected.width, corrected.height, corrected.values, checkCancelled)
             DitherAlgorithm.BAYER -> bayer(corrected, checkCancelled)
             DitherAlgorithm.ATKINSON -> atkinsonInPlace(corrected.width, corrected.height, corrected.values, checkCancelled)
+            DitherAlgorithm.ASCII -> AsciiRenderer.render(corrected, checkCancelled)
             DitherAlgorithm.THRESHOLD -> threshold(corrected, settings.threshold, checkCancelled)
         }
     }
