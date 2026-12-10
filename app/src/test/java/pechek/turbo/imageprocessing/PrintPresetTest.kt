@@ -83,6 +83,28 @@ class PrintPresetTest {
         }
     }
 
+    @Test fun asciiControlsChangeThePrintedRasterAtFixedOutputSize() {
+        val source = tonalAndTexturedPattern(127, 93)
+        val preset = PrintPreset.ASCII
+        fun render(settings: ProcessingSettings) = ImageProcessor.renderPreset(source, preset, settings)
+        val original = render(preset.defaults)
+        val toneOnly = render(preset.defaults.copy(asciiContours = 0f))
+        assertFalse(original.pixels.contentEquals(toneOnly.pixels))
+        for (alphabet in AsciiAlphabet.entries.filter { it != AsciiAlphabet.MIXED }) {
+            assertFalse(original.pixels.contentEquals(render(preset.defaults.copy(asciiAlphabet = alphabet)).pixels))
+        }
+        for (scale in 2..3) {
+            val result = render(preset.defaults.copy(asciiScale = scale))
+            assertEquals(source.width, result.width)
+            assertEquals(source.height, result.height)
+            assertFalse(original.pixels.contentEquals(result.pixels))
+            for (y in 0 until result.height) for (x in 0 until result.width) {
+                assertEquals(result.pixels[(y / scale * scale) * result.width + x / scale * scale],
+                    result.pixels[y * result.width + x])
+            }
+        }
+    }
+
     @Test fun graphicUsesTheExactMidpointThreshold() {
         val source = GrayImage(5, 1, floatArrayOf(0f, 127.49f, 127.5f, 127.51f, 255f))
         assertArrayEquals(intArrayOf(ImageProcessor.BLACK, ImageProcessor.BLACK,

@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import org.json.JSONArray
 import org.json.JSONObject
+import pechek.turbo.imageprocessing.AsciiAlphabet
+import pechek.turbo.imageprocessing.DitherAlgorithm
 import pechek.turbo.imageprocessing.PrintPreset
 import pechek.turbo.imageprocessing.ProcessingSettings
 import pechek.turbo.printer.PrinterProfile
@@ -41,6 +43,11 @@ data class StyleSettings(
     fun toJson() = JSONObject().apply {
         put("brightness", filter.brightness.toDouble()); put("contrast", filter.contrast.toDouble())
         put("gamma", filter.gamma.toDouble()); put("threshold", filter.threshold.toDouble())
+        if (filter.algorithm == DitherAlgorithm.ASCII) {
+            put("asciiScale", filter.asciiScale)
+            put("asciiContours", filter.asciiContours.toDouble())
+            put("asciiAlphabet", filter.asciiAlphabet.name)
+        }
         put("invert", invert)
     }
 
@@ -49,6 +56,9 @@ data class StyleSettings(
             val defaults = preset.defaults
             StyleSettings(
                 defaults.copy(
+                    asciiScale = optInt("asciiScale", defaults.asciiScale).coerceIn(1, 3),
+                    asciiContours = optDouble("asciiContours", defaults.asciiContours.toDouble()).toFloat().coerceIn(0f, 2f),
+                    asciiAlphabet = AsciiAlphabet.entries.find { it.name == optString("asciiAlphabet") } ?: defaults.asciiAlphabet,
                     brightness = optDouble("brightness", defaults.brightness.toDouble()).toFloat(),
                     contrast = optDouble("contrast", defaults.contrast.toDouble()).toFloat(),
                     gamma = optDouble("gamma", defaults.gamma.toDouble()).toFloat(),

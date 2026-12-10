@@ -57,6 +57,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import pechek.turbo.imageprocessing.AsciiAlphabet
 import pechek.turbo.imageprocessing.DitherAlgorithm
 import pechek.turbo.imageprocessing.PrintPreset
 import pechek.turbo.printer.PrintJob
@@ -160,6 +161,25 @@ private fun ProcessingSettings(config: BoothSettings, model: BoothViewModel) {
     fun saveStyle() {
         val updated = style
         model.update { settings -> settings.copy(styles = settings.styles + (preset to updated)) }
+    }
+    if (preset == PrintPreset.ASCII) {
+        val dots = tr("точек", "dots")
+        Choice(tr("Размер символов", "Character size"), listOf(1, 2, 3), style.filter.asciiScale,
+            { "${5 * it} × ${7 * it} $dots" }) { value ->
+            style = style.copy(filter = style.filter.copy(asciiScale = value))
+            saveStyle()
+        }
+        val names = listOf(tr("Буквы, цифры и знаки", "Letters, digits and punctuation"),
+            tr("Буквы и цифры", "Letters and digits"), tr("Знаки", "Punctuation"))
+        Choice(tr("Набор символов", "Character set"), AsciiAlphabet.entries, style.filter.asciiAlphabet,
+            { names[it.ordinal] }) { value ->
+            style = style.copy(filter = style.filter.copy(asciiAlphabet = value))
+            saveStyle()
+        }
+        SettingSlider(tr("Выраженность контуров", "Contour strength"), style.filter.asciiContours,
+            0f..2f, 19, ::saveStyle) { value ->
+            style = style.copy(filter = style.filter.copy(asciiContours = value))
+        }
     }
     SettingSlider(tr("Яркость", "Brightness"), style.filter.brightness, -.5f.. .5f, 99, ::saveStyle) { value ->
         style = style.copy(filter = style.filter.copy(brightness = value))

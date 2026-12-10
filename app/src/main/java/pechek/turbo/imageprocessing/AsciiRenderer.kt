@@ -34,7 +34,7 @@ internal object AsciiRenderer {
     private val counts = IntArray(6).also { for (r in region) it[r]++ }
     private data class Glyph(val ink: BooleanArray, val mean: Float, val regions: FloatArray)
 
-    private val glyphs = alphabet.values.distinct().flatMap { rows ->
+    private val glyphs = alphabet.mapValues { (_, rows) ->
         listOf(false, true).map { reverse ->
             val ink = BooleanArray(AREA) { i ->
                 val x = i % WIDTH
@@ -50,13 +50,23 @@ internal object AsciiRenderer {
 
     // Restrict shape matching to characters near the requested tone. Built once,
     // so the camera preview uses the same full-resolution matcher as a still.
-    private val byTone = Array(256) { tone -> glyphs.filter { kotlin.math.abs(it.mean - tone) <= 35f }.toTypedArray() }
+    private val byAlphabet = AsciiAlphabet.entries.associateWith { set ->
+        val available = glyphs.filterKeys { char ->
+            char == ' ' || when (set) {
+                AsciiAlphabet.MIXED -> true
+                AsciiAlphabet.ALPHANUMERIC -> char.isLetterOrDigit()
+                AsciiAlphabet.PUNCTUATION -> !char.isLetterOrDigit()
+            }
+        }.values.flatten()
+        Array(256) { tone -> available.filter { kotlin.math.abs(it.mean - tone) <= 35f }.toTypedArray() }
+    }
 
-    fun render(image: GrayImage, checkCancelled: () -> Unit): Raster {
+    fun render(image: GrayImage, settings: ProcessingSettings, checkCancelled: () -> Unit): Raster {
         val width = image.width
         val height = image.height
         val pixels = IntArray(image.values.size)
         val levels = FloatArray(6)
+        val byTone = byAlphabet.getValue(settings.asciiAlphabet)
         val columns = (width + WIDTH - 1) / WIDTH
         val below = FloatArray(columns)
         for (top in 0 until height step HEIGHT) {
@@ -88,7 +98,7 @@ internal object AsciiRenderer {
                     var score = AREA * 2f * delta * delta
                     for (r in levels.indices) {
                         val diff = levels[r] + (tone - mean) - glyph.regions[r]
-                        score += counts[r] * diff * diff
+                        score += settings.asciiContours * counts[r] * diff * diff
                     }
                     if (score < lowest) {
                         best = glyph

@@ -18,17 +18,23 @@ data class GrayImage(val width: Int, val height: Int, val values: FloatArray) {
 
 enum class DitherAlgorithm { FLOYD_STEINBERG, BAYER, ATKINSON, THRESHOLD, ASCII }
 
+enum class AsciiAlphabet { MIXED, ALPHANUMERIC, PUNCTUATION }
+
 data class ProcessingSettings(
     val brightness: Float = 0.03f,
     val contrast: Float = 1.15f,
     val gamma: Float = 1.0f,
     val algorithm: DitherAlgorithm = DitherAlgorithm.FLOYD_STEINBERG,
     val threshold: Float = 127.5f,
+    val asciiScale: Int = 1,
+    val asciiContours: Float = 1f,
+    val asciiAlphabet: AsciiAlphabet = AsciiAlphabet.MIXED,
 ) {
     init {
         require(brightness.isFinite() && brightness in -1f..1f)
         require(contrast.isFinite() && contrast in 0f..3f)
         require(gamma.isFinite() && gamma in 0.1f..5f)
+        require(asciiScale in 1..3 && asciiContours in 0f..2f)
         require(threshold.isFinite() && threshold in 0f..255f)
     }
 }
@@ -177,7 +183,7 @@ object ImageProcessor {
             DitherAlgorithm.FLOYD_STEINBERG -> floydSteinbergInPlace(corrected.width, corrected.height, corrected.values, checkCancelled)
             DitherAlgorithm.BAYER -> bayer(corrected, checkCancelled)
             DitherAlgorithm.ATKINSON -> atkinsonInPlace(corrected.width, corrected.height, corrected.values, checkCancelled)
-            DitherAlgorithm.ASCII -> AsciiRenderer.render(corrected, checkCancelled)
+            DitherAlgorithm.ASCII -> AsciiRenderer.render(corrected, settings, checkCancelled)
             DitherAlgorithm.THRESHOLD -> threshold(corrected, settings.threshold, checkCancelled)
         }
     }
@@ -190,8 +196,8 @@ object ImageProcessor {
         checkCancelled: () -> Unit = {},
     ): Raster {
         checkCancelled()
-        if (preset.dotScale == 1) return process(prepared, settings, checkCancelled)
-        val scale = preset.dotScale
+        val scale = if (preset == PrintPreset.ASCII) settings.asciiScale else preset.dotScale
+        if (scale == 1) return process(prepared, settings, checkCancelled)
         val width = (prepared.width + scale - 1) / scale
         val height = (prepared.height + scale - 1) / scale
         val values = FloatArray(width * height)
