@@ -108,6 +108,31 @@ class CameraFlowTest {
         } finally { app.settings.update { prior } }
     }
 
+    @Test fun opensReceiptBuilderAndDisplaysFullTicket(): Unit = runBlocking {
+        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.CAMERA)
+        val prior = app.settings.settings.first()
+        try {
+            app.settings.update { it.copy(language = AppLanguage.ENGLISH,
+                receipt = pechek.turbo.receipt.ReceiptLayout(enabled = true, logo = pechek.turbo.receipt.TicketLogo.PENNY),
+                fortunes = pechek.turbo.receipt.FortuneBank("winter.txt", listOf("В новом году вас ждёт путешествие!"))) }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                waitFor("Take photo", clickable = true)
+                swipeDown(3)
+                waitFor("Settings")
+                fun press(label: String) {
+                    var node = waitFor(label)
+                    while (!node.isClickable) node = requireNotNull(node.parent)
+                    assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                }
+                press("Receipt builder")
+                waitFor("Receipt with logo")
+                press("Enlarge preview")
+                press("Close")
+                waitFor("Receipt with logo")
+            }
+        } finally { app.settings.update { prior } }
+    }
+
     private fun checkBlackSurround() {
         val shot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {

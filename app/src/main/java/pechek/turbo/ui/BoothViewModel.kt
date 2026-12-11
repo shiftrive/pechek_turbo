@@ -231,14 +231,13 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun testPrint() {
-        val config = settings.value ?: return
+    fun testPrint(config: BoothSettings, previewFortune: String?) {
         if (jobs.value.any { it.sample && it.state.active } || testEnqueuing) return
         testEnqueuing = true
         viewModelScope.launch {
             mutableSettingsIssue.value = null
             try {
-                guard("test print", { mutableSettingsIssue.value = it }) { app.queue.enqueue(null, config) }
+                guard("test print", { mutableSettingsIssue.value = it }) { app.queue.enqueue(null, config, previewFortune) }
             } finally {
                 testEnqueuing = false
             }

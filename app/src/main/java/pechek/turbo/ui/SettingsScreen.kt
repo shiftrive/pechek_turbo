@@ -55,8 +55,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import pechek.turbo.receipt.composeTicket
+import pechek.turbo.receipt.ReceiptLayout
+import pechek.turbo.printer.printSpec
+import pechek.turbo.imageprocessing.Raster
 import pechek.turbo.imageprocessing.AsciiAlphabet
 import pechek.turbo.imageprocessing.DitherAlgorithm
 import pechek.turbo.imageprocessing.PrintPreset
@@ -74,13 +79,13 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class SettingsTab { PROCESSING, PRINTER, PRINT, CAMERA, SYSTEM }
+private enum class SettingsTab { PROCESSING, RECEIPT, PRINTER, PRINT, CAMERA, SYSTEM }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(config: BoothSettings, model: BoothViewModel) {
     var tab by rememberSaveable { mutableStateOf(SettingsTab.PROCESSING) }
-    val labels = listOf(tr("Обработка", "Processing"), tr("Принтер", "Printer"), tr("Параметры печати", "Print settings"),
+    val labels = listOf(tr("Обработка", "Processing"), tr("Конструктор чека", "Receipt builder"), tr("Принтер", "Printer"), tr("Параметры печати", "Print settings"),
         tr("Камера", "Camera"), tr("Система", "System"))
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(62.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +101,9 @@ internal fun SettingsScreen(config: BoothSettings, model: BoothViewModel) {
             }
         }
         key(tab) {
-            Column(
+            if (tab == SettingsTab.RECEIPT) {
+                ReceiptBuilder(config, model)
+            } else Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -104,6 +111,7 @@ internal fun SettingsScreen(config: BoothSettings, model: BoothViewModel) {
                 issue?.let { Text(it.label(), color = MaterialTheme.colorScheme.error) }
                 when (tab) {
                     SettingsTab.PROCESSING -> ProcessingSettings(config, model)
+                    SettingsTab.RECEIPT -> Unit
                     SettingsTab.PRINTER -> PrinterSettings(config, model)
                     SettingsTab.PRINT -> PrintParameters(config, model)
                     SettingsTab.CAMERA -> CameraOptions(config, model)
@@ -118,45 +126,11 @@ internal fun SettingsScreen(config: BoothSettings, model: BoothViewModel) {
 private fun ProcessingSettings(config: BoothSettings, model: BoothViewModel) {
     val preset = config.preset
     var style by remember(preset, config.style) { mutableStateOf(config.style) }
-    val fallback = remember { PrinterProfile.preview() }
-    val profile = config.printer ?: fallback
-    val aspect = config.camera.aspect
     val styleLabels = PrintPreset.entries.map { it.localizedLabel() }
-    var previewFailed by remember(preset, style, profile, aspect) { mutableStateOf(false) }
-    val preview by produceState<ImageBitmap?>(null, preset, style, profile, aspect) {
-        delay(80)
-        value = try {
-            val raster = model.app.renderer.render(null, profile, aspect, preset, style)
-            withContext(Dispatchers.Default) { BitmapCodec.toBitmap(raster).asImageBitmap() }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            model.report("print preview", error)
-            previewFailed = true
-            null
-        } catch (error: OutOfMemoryError) {
-            model.report("print preview", error)
-            previewFailed = true
-            null
-        }
-    }
     Choice(tr("Стиль", "Style"), PrintPreset.entries, preset, { styleLabels[it.ordinal] }) { selected ->
         model.update { it.copy(preset = selected) }
     }
-    Box(Modifier.fillMaxWidth().height(255.dp).background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
-        contentAlignment = Alignment.Center) {
-        val result = preview
-        if (previewFailed) Text(tr("Предпросмотр недоступен", "Preview unavailable"))
-        else if (result == null) CircularProgressIndicator(Modifier.padding(22.dp))
-        else {
-            val label = tr("Предпросмотр печати", "Print preview")
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize().semantics { contentDescription = label }) {
-                drawPreview(result)
-            }
-        }
-    }
-    Text(tr("${profile.dotWidth} точек · ${profile.dpi} DPI", "${profile.dotWidth} dots · ${profile.dpi} DPI"),
-        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    PrintPreview(config, model, style)
 
     fun saveStyle() {
         val updated = style
@@ -205,6 +179,70 @@ private fun ProcessingSettings(config: BoothSettings, model: BoothViewModel) {
     TestPrint(config, model)
 }
 
+@Composable
+internal fun PrintPreview(
+    config: BoothSettings, model: BoothViewModel, style: StyleSettings = config.style,
+    layout: ReceiptLayout = config.receipt,
+    fortune: String? = config.fortunes.lines.firstOrNull(),
+    compact: Boolean = false,
+) {
+    val preset = config.preset
+    val fallback = remember { PrinterProfile.preview() }
+    val profile = config.printer ?: fallback
+    val aspect = config.camera.aspect
+    val spec = remember(profile, aspect) { profile.printSpec(aspect) }
+    var previewPhoto by remember(spec, preset, style) { mutableStateOf<Raster?>(null) }
+    var previewFailed by remember(preset, style, profile, aspect, layout, fortune) { mutableStateOf(false) }
+    val preview by produceState<ImageBitmap?>(null, preset, style, profile, aspect, layout, fortune) {
+        delay(80)
+        value = try {
+            val photo = previewPhoto ?: model.app.renderer.preparePhoto(null, spec, preset, style).also { previewPhoto = it }
+            withContext(Dispatchers.Default) {
+                val raster = composeTicket(model.app, photo, spec, profile, layout, fortune) { ensureActive() }
+                BitmapCodec.toBitmap(raster).asImageBitmap()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            model.report("print preview", error)
+            previewFailed = true
+            null
+        } catch (error: OutOfMemoryError) {
+            model.report("print preview", error)
+            previewFailed = true
+            null
+        }
+    }
+    var enlarged by remember { mutableStateOf(false) }
+    val height = if (compact) (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp / 4).coerceIn(80, 190).dp else 255.dp
+    Box(Modifier.fillMaxWidth().height(height).background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+        contentAlignment = Alignment.Center) {
+        val result = preview
+        if (previewFailed) Text(tr("Предпросмотр недоступен", "Preview unavailable"))
+        else if (result == null) CircularProgressIndicator(Modifier.padding(22.dp))
+        else {
+            val label = tr("Предпросмотр печати", "Print preview")
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize().semantics { contentDescription = label }) {
+                drawPreview(result)
+            }
+        }
+    }
+    if (compact && preview != null && !previewFailed) TextButton(onClick = { enlarged = true }) {
+        Text(tr("Увеличить чек", "Enlarge preview"))
+    }
+    if (enlarged) androidx.compose.ui.window.Dialog(onDismissRequest = { enlarged = false }) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(12.dp)) {
+            preview?.let { result ->
+                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().weight(1f)) { drawPreview(result) }
+            }
+            TextButton(onClick = { enlarged = false }) { Text(tr("Закрыть", "Close")) }
+        }
+    }
+    if (!compact) Text(tr("${profile.dotWidth} точек · ${profile.dpi} DPI", "${profile.dotWidth} dots · ${profile.dpi} DPI"),
+        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+}
+
 private fun DrawScope.drawPreview(image: ImageBitmap) {
     val scale = minOf(size.width / image.width, size.height / image.height)
     val width = (image.width * scale).toInt().coerceAtLeast(1)
@@ -216,10 +254,10 @@ private fun DrawScope.drawPreview(image: ImageBitmap) {
 }
 
 @Composable
-internal fun TestPrint(config: BoothSettings, model: BoothViewModel) {
+internal fun TestPrint(config: BoothSettings, model: BoothViewModel, fortune: String? = config.fortunes.lines.firstOrNull()) {
     val jobs by model.jobs.collectAsStateWithLifecycle()
     val last = jobs.lastOrNull { it.sample }
-    Button(onClick = model::testPrint, enabled = config.printer != null && last?.state?.active != true) {
+    Button(onClick = { model.testPrint(config, fortune) }, enabled = config.printer != null && last?.state?.active != true) {
         Text(tr("Тестовая печать", "Test print"))
     }
     last?.let { task ->

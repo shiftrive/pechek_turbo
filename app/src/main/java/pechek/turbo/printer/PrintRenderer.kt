@@ -10,7 +10,9 @@ import pechek.turbo.imageprocessing.ImageProcessor
 import pechek.turbo.imageprocessing.PrintPreset
 import pechek.turbo.imageprocessing.Raster
 import pechek.turbo.receiptrenderer.PrintSpec
-import pechek.turbo.receiptrenderer.ReceiptRenderer
+import pechek.turbo.receipt.ReceiptLayout
+import pechek.turbo.receipt.composeTicket
+import pechek.turbo.receipt.MAX_TICKET_ROWS
 import pechek.turbo.settings.PhotoAspect
 import pechek.turbo.settings.StyleSettings
 import pechek.turbo.storage.BitmapCodec
@@ -46,15 +48,22 @@ class PrintRenderer(private val context: Context) {
         aspect: PhotoAspect,
         preset: PrintPreset,
         style: StyleSettings,
+        receipt: ReceiptLayout = ReceiptLayout(),
+        fortune: String? = null,
     ): Raster {
+        val spec = profile.printSpec(aspect)
+        val photo = preparePhoto(file, spec, preset, style)
+        return withContext(Dispatchers.Default) {
+            composeTicket(context, photo, spec, profile, receipt, fortune) { ensureActive() }
+        }
+    }
+
+    internal suspend fun preparePhoto(file: File?, spec: PrintSpec, preset: PrintPreset, style: StyleSettings): Raster {
         val source = withContext(Dispatchers.IO) {
             if (file == null) samplePhoto() else BitmapCodec.decode(file, applyExif = true)
         }
         return withContext(Dispatchers.Default) {
-            val check = { ensureActive() }
-            val spec = profile.printSpec(aspect)
-            val photo = renderPrintPhoto(source, spec, preset, style, check)
-            ReceiptRenderer.compose(photo, spec, check)
+            renderPrintPhoto(source, spec, preset, style) { ensureActive() }
         }
     }
 
@@ -74,7 +83,7 @@ internal data class PackedRaster(val width: Int, val height: Int, val bytes: Byt
     val rowBytes = (width + 7) / 8
 
     init {
-        require(width in 1..1024 && height in 1..4096 && rowBytes * height == bytes.size)
+        require(width in 1..1024 && height in 1..MAX_TICKET_ROWS && rowBytes * height == bytes.size)
     }
 
     companion object {

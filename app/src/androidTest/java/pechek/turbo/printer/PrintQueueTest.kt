@@ -16,6 +16,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import pechek.turbo.receipt.FortuneBank
+import pechek.turbo.receipt.ReceiptLayout
+import pechek.turbo.receipt.TicketLogo
 import pechek.turbo.settings.BoothSettings
 import java.io.File
 import java.io.IOException
@@ -27,7 +30,14 @@ import java.util.UUID
 class PrintQueueTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    @Test fun sendsThePreparedRasterOverTcpAndErasesItAfterTransfer() = runBlocking {
+    @Test fun sendsThePreparedRasterOverTcpAndErasesItAfterTransfer() = checkTcpReceipt(BoothSettings())
+
+    @Test fun transmitsTheExactBuilderPreviewWithTheSelectedTestPrediction() = checkTcpReceipt(
+        BoothSettings(receipt = ReceiptLayout(enabled = true, logo = TicketLogo.PENNY),
+            fortunes = FortuneBank("Зима.txt", listOf("До встречи!", "Вас ждёт путешествие!")))
+    )
+
+    private fun checkTcpReceipt(config: BoothSettings) = runBlocking {
         val root = File(context.cacheDir, "queue-test-${UUID.randomUUID()}").apply { mkdirs() }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
@@ -44,14 +54,16 @@ class PrintQueueTest {
                 }
                 val profile = PrinterProfile(name = "Local printer", address = "127.0.0.1", port = server.localPort,
                     feedMm = 0, capabilities = PrinterCapabilities(pauseMs = 0))
-                val settings = BoothSettings().saveProfile(profile)
-                val id = queue.enqueue(null, settings)
+                val settings = config.saveProfile(profile)
+                val chosen = config.fortunes.lines.lastOrNull()
+                val id = queue.enqueue(null, settings, chosen)
                 val state = withTimeout(15_000) {
                     queue.jobs.first { jobs -> jobs.any { it.id == id && !it.state.active } }.single()
                 }
                 assertEquals(JobState.TRANSFERRED, state.state)
                 val received = capture.await()
-                val expected = PackedRaster.from(renderer.render(null, profile, settings.camera.aspect, settings.preset, settings.style))
+                assertEquals(chosen, state.fortune)
+                val expected = PackedRaster.from(renderer.render(null, profile, settings.camera.aspect, settings.preset, settings.style, settings.receipt, chosen))
                 val payload = mutableListOf<Byte>()
                 assertArrayEquals(byteArrayOf(27, 64), received.copyOf(2))
                 var offset = 2
@@ -91,7 +103,9 @@ class PrintQueueTest {
             }
             val directory = File(root, "queue")
             val queue = PrintJobManager(directory, PrinterManager(factory, listOf(driver)), renderer, records, scope)
-            val id = queue.enqueue(null, BoothSettings().saveProfile(PrinterProfile.preview()))
+            val settings = BoothSettings(receipt = ReceiptLayout(enabled = true),
+                fortunes = FortuneBank("Зима.txt", listOf("До встречи!", "До свидания!")))
+            val id = queue.enqueue(null, settings.saveProfile(PrinterProfile.preview()))
             val job = withTimeout(10_000) { queue.jobs.first { it.any { job -> job.state == JobState.UNKNOWN } }.single() }
             assertEquals(id, job.id)
             assertTrue(File(root, "queue/$id/raster.bin").isFile)
@@ -99,6 +113,9 @@ class PrintQueueTest {
             restarted.resumePending()
             val restored = withTimeout(10_000) { restarted.jobs.first { it.isNotEmpty() }.single() }
             assertEquals(JobState.UNKNOWN, restored.state)
+            assertTrue(job.fortune in settings.fortunes.lines)
+            assertEquals(job.fortune, restored.fortune)
+            assertEquals(settings.receipt, restored.receipt)
             assertFalse(restarted.retry(id, confirmedUnknown = false))
             assertTrue(restarted.remove(id))
             assertFalse(File(root, "queue/$id").exists())

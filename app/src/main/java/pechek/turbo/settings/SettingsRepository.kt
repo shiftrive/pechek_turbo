@@ -9,6 +9,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
+import pechek.turbo.receipt.ReceiptLayout
+import pechek.turbo.receipt.FortuneBank
 import org.json.JSONArray
 import org.json.JSONObject
 import pechek.turbo.imageprocessing.AsciiAlphabet
@@ -78,6 +80,8 @@ data class BoothSettings(
     val camera: CameraSettings = CameraSettings(),
     val language: AppLanguage = AppLanguage.SYSTEM,
     val theme: AppTheme = AppTheme.ORIGINAL,
+    val receipt: ReceiptLayout = ReceiptLayout(),
+    val fortunes: FortuneBank = FortuneBank(),
 ) {
     val style get() = styles[preset] ?: StyleSettings(preset.defaults)
     val printer get() = profiles.find { it.id == activeId }
@@ -92,6 +96,7 @@ data class BoothSettings(
     }
 
     private fun toJson() = JSONObject().apply {
+        put("receipt", receipt.json()); put("fortunes", fortunes.json())
         put("preset", preset.id)
         put("styles", JSONObject().apply { styles.forEach { (preset, style) -> put(preset.id, style.toJson()) } })
         put("profiles", JSONArray().apply { profiles.forEach { put(it.toJson()) } })
@@ -113,6 +118,8 @@ data class BoothSettings(
             val profiles = json.optJSONArray("profiles") ?: JSONArray()
             val camera = json.optJSONObject("camera") ?: JSONObject()
             return BoothSettings(
+                receipt = ReceiptLayout.read(json.optJSONObject("receipt")),
+                fortunes = FortuneBank.read(json.optJSONObject("fortunes")),
                 preset = PrintPreset.fromId(json.optString("preset")),
                 styles = PrintPreset.entries.mapNotNull { preset ->
                     val entry = styles?.optJSONObject(preset.id) ?: return@mapNotNull null
