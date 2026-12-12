@@ -22,7 +22,7 @@ class ReceiptLayoutTest {
     private fun render(layout: ReceiptLayout, text: String? = null) =
         composeTicket(context, photo, spec, profile, layout, text) {}
 
-    @Test fun bothVectorsPrintAsVisibleInkWithPreciseMarginsAndPhotoPixels() {
+    @Test fun allVectorsPrintAsVisibleInkWithPreciseMarginsAndPhotoPixels() {
         for (brand in TicketLogo.entries) {
             val layout = ReceiptLayout(enabled = true, logo = brand).withLogoSettings(brand) {
                 it.copy(widthPercent = 50, topMm = 1, bottomMm = 3, leftMm = 2, rightMm = 4, align = LogoAlign.RIGHT)
@@ -60,7 +60,8 @@ class ReceiptLayoutTest {
     }
 
     @Test fun persistedLayoutAndImportedLinesRoundTripAndLegacySettingsStayPhotoOnly() {
-        val settings = BoothSettings(receipt = ReceiptLayout(enabled = true, logo = TicketLogo.PENNY)
+        val settings = BoothSettings(receipt = ReceiptLayout(enabled = true, logo = TicketLogo.ROKKOLI)
+            .withLogoSettings(TicketLogo.ROKKOLI) { it.copy(widthPercent = 90, align = LogoAlign.RIGHT) }
             .move(ReceiptPart.LOGO, 1), fortunes = FortuneBank("зима.txt", listOf("Снег", "Тепло")))
         assertEquals(settings, BoothSettings.decode(settings.encode()))
         assertFalse(BoothSettings.decode("{}").receipt.enabled)

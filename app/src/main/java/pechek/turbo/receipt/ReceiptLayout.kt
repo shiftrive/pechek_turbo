@@ -8,7 +8,7 @@ import java.nio.ByteBuffer
 import kotlin.random.Random
 
 enum class ReceiptPart { LOGO, PHOTO, FORTUNE }
-enum class TicketLogo(val label: String) { SPACE("Пространство"), PENNY("Penny") }
+enum class TicketLogo(val label: String) { SPACE("Пространство"), PENNY("Penny"), ROKKOLI("Rokkoli") }
 enum class LogoAlign { LEFT, CENTER, RIGHT }
 
 data class LogoLayout(
@@ -45,11 +45,20 @@ data class ReceiptLayout(
     val showFortune: Boolean = true,
     val fortuneGapMm: Int = 3,
     val textMm: Int = 4,
+    val rokkoli: LogoLayout = LogoLayout(widthPercent = 85),
 ) {
-    val logoSettings get() = if (logo == TicketLogo.SPACE) space else penny
+    val logoSettings get() = when (logo) {
+        TicketLogo.SPACE -> space
+        TicketLogo.PENNY -> penny
+        TicketLogo.ROKKOLI -> rokkoli
+    }
 
     fun withLogoSettings(brand: TicketLogo, change: (LogoLayout) -> LogoLayout) =
-        if (brand == TicketLogo.SPACE) copy(space = change(space)) else copy(penny = change(penny))
+        when (brand) {
+            TicketLogo.SPACE -> copy(space = change(space))
+            TicketLogo.PENNY -> copy(penny = change(penny))
+            TicketLogo.ROKKOLI -> copy(rokkoli = change(rokkoli))
+        }
 
     fun move(part: ReceiptPart, offset: Int): ReceiptLayout {
         val from = order.indexOf(part)
@@ -61,6 +70,7 @@ data class ReceiptLayout(
     fun json() = JSONObject().apply {
         put("enabled", enabled); put("logo", logo.name); put("order", JSONArray(order.map { it.name }))
         put("space", space.json()); put("penny", penny.json()); put("fortune", showFortune)
+        put("rokkoli", rokkoli.json())
         put("gap", fortuneGapMm); put("textMm", textMm)
     }
 
@@ -77,7 +87,8 @@ data class ReceiptLayout(
                 LogoLayout.read(data.optJSONObject("space"), defaults.space),
                 LogoLayout.read(data.optJSONObject("penny"), defaults.penny),
                 data.optBoolean("fortune", true), data.optInt("gap", 3).coerceIn(0, 12),
-                data.optInt("textMm", 4).coerceIn(2, 6))
+                data.optInt("textMm", 4).coerceIn(2, 6),
+                LogoLayout.read(data.optJSONObject("rokkoli"), defaults.rokkoli))
         }
     }
 }

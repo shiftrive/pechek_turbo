@@ -51,7 +51,11 @@ internal fun composeTicket(
         }
         strips[ReceiptPart.LOGO] = Strip(raster, x, profile.dots(settings.topMm), profile.dots(settings.bottomMm))
     }
-    logo(layout.logoSettings, if (layout.logo == TicketLogo.SPACE) R.drawable.ticket_space else R.drawable.ticket_penny)
+    logo(layout.logoSettings, when (layout.logo) {
+        TicketLogo.SPACE -> R.drawable.ticket_space
+        TicketLogo.PENNY -> R.drawable.ticket_penny
+        TicketLogo.ROKKOLI -> R.drawable.ticket_rokkoli
+    })
     val baseHeight = spec.marginTop + spec.marginBottom + strips.values.sumOf { it.before + it.image.height + it.after }
     if (layout.showFortune && !fortune.isNullOrBlank()) {
         val gap = profile.dots(layout.fortuneGapMm)
