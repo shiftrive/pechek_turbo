@@ -1,6 +1,7 @@
 package pechek.turbo.camera
 
 import android.graphics.Color
+import android.content.pm.ActivityInfo
 import android.Manifest
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -150,7 +151,14 @@ class CameraFlowTest {
             app.settings.update { it.copy(language = AppLanguage.ENGLISH, camera = it.camera.copy(aspect = PhotoAspect.WIDE)).saveSlot(12) }
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 fun rotate(rotation: Int) {
-                    assertTrue(automation.setRotation(rotation))
+                    // A sensor-driven activity ignores Android's user rotation lock.
+                    scenario.onActivity { activity ->
+                        activity.requestedOrientation = when (rotation) {
+                            1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                            3 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        }
+                    }
                     val deadline = SystemClock.uptimeMillis() + 60_000
                     while (SystemClock.uptimeMillis() < deadline) {
                         if (app.getSystemService(android.hardware.display.DisplayManager::class.java)
@@ -182,7 +190,6 @@ class CameraFlowTest {
                 assertTrue(after.camera.aspect == PhotoAspect.WIDE && after.activeSlot == 12)
             }
         } finally {
-            automation.setRotation(-2)
             app.settings.update { prior }
         }
     }

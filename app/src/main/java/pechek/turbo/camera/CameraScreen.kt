@@ -100,6 +100,7 @@ internal fun CameraScreen(settings: BoothSettings, model: BoothViewModel) {
     val launchPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permission = it }
     val controller = remember(context, config.resolution, config.printPreview, retry) {
         LifecycleCameraController(context).apply {
+            cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
             setEnabledUseCases(if (config.printPreview) CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS
                 else CameraController.IMAGE_CAPTURE)
             imageCaptureMode = ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
@@ -157,7 +158,6 @@ internal fun CameraScreen(settings: BoothSettings, model: BoothViewModel) {
                     try {
                         controller.initializationFuture.get()
                         check(controller.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) { "Front camera unavailable" }
-                        controller.cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
                         controller.bindToLifecycle(owner)
                         observeCamera()
                         bound = true

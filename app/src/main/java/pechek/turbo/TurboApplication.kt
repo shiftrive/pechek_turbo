@@ -2,6 +2,9 @@ package pechek.turbo
 
 import android.app.Application
 import android.content.Context
+import androidx.camera.camera2.Camera2Config
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraXConfig
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -23,7 +26,13 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-class TurboApplication : Application() {
+class TurboApplication : Application(), CameraXConfig.Provider {
+    // A front-only booth must not fail initialization if the device advertises a missing rear camera.
+    override fun getCameraXConfig(): CameraXConfig =
+        CameraXConfig.Builder.fromConfig(Camera2Config.defaultConfig())
+            .setAvailableCamerasLimiter(CameraSelector.DEFAULT_FRONT_CAMERA)
+            .build()
+
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val settings by lazy { SettingsRepository(this) }
     internal val connections by lazy { ConnectionFactory(this) }
