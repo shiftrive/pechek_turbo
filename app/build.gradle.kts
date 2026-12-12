@@ -16,12 +16,13 @@ android {
         applicationId = "pechek.turbo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.5.0"
+        versionCode = 8
+        versionName = "1.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
     buildTypes {
+        debug { if (providers.gradleProperty("sideBySide").isPresent) applicationIdSuffix = ".preview" }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -51,6 +52,7 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("com.google.ai.edge.litert:litert:1.4.0")
     implementation("com.sunmi:printerlibrary:1.0.24")
     implementation("com.github.DantSu:ESCPOS-ThermalPrinter-Android:3.4.0")
     implementation("com.github.mik3y:usb-serial-for-android:3.10.0")

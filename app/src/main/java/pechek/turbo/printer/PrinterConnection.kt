@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit
 
 enum class PrinterIssue {
     NO_PRINTER, BLUETOOTH_OFF, PERMISSION, USB_MISSING, NETWORK, CONNECTION, PAPER, COVER,
-    OVERHEAT, OFFLINE, UNREACHABLE, IMAGE, STORAGE, OUT_OF_MEMORY, INVALID_SETTINGS, UNKNOWN
+    OVERHEAT, OFFLINE, UNREACHABLE, NO_FACE, IMAGE, STORAGE, OUT_OF_MEMORY, INVALID_SETTINGS, UNKNOWN
 }
 
 class PrinterException(val issue: PrinterIssue, detail: String = issue.name, cause: Throwable? = null) :

@@ -74,6 +74,7 @@ import java.io.File
 
 @Composable
 internal fun CameraScreen(settings: BoothSettings, model: BoothViewModel) {
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val config = settings.camera
     val spec = remember(settings.printer, config.aspect) {
         (settings.printer ?: PrinterProfile.preview()).printSpec(config.aspect)
@@ -209,7 +210,7 @@ internal fun CameraScreen(settings: BoothSettings, model: BoothViewModel) {
                 )
                 if (config.printPreview) {
                     Box(Modifier.fillMaxSize().background(Ink)) {
-                        frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                        frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                     }
                 }
             }
@@ -234,7 +235,9 @@ internal fun CameraScreen(settings: BoothSettings, model: BoothViewModel) {
         } else {
             if (timing > 0) Text(timing.toString(), Modifier.align(Alignment.Center), color = Paper, fontSize = 72.sp)
             Column(
-                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.displayCutout).padding(bottom = 26.dp),
+                Modifier.align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .padding(end = if (landscape) 24.dp else 0.dp, bottom = if (landscape) 0.dp else 26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {

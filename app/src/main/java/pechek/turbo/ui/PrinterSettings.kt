@@ -448,6 +448,9 @@ internal fun PrintParameters(config: BoothSettings, model: BoothViewModel) {
         NumberInput(tr("Печатаемая ширина, точки (кратно 8)", "Printable width, dots (multiple of 8)"),
             profile.dotWidth, 128..1024, { it % 8 == 0 }) { value -> edit { it.copy(dotWidth = value) } }
         NumberInput(tr("Разрешение, DPI", "Resolution, DPI"), profile.dpi, 100..600) { value -> edit { it.copy(dpi = value) } }
+        OutlinedButton({ edit { it.copy(sideMm = 0) } }, enabled = profile.sideMm != 0) {
+            Text(tr("Фото на всю ширину", "Full-width photo"))
+        }
         NumberInput(tr("Боковое поле, мм", "Side margins, mm"), profile.sideMm, 0..12) { value -> edit { it.copy(sideMm = value) } }
         NumberInput(tr("Верхнее поле, мм", "Top margin, mm"), profile.topMm, 0..20) { value -> edit { it.copy(topMm = value) } }
         NumberInput(tr("Нижнее поле, мм", "Bottom margin, mm"), profile.bottomMm, 0..20) { value -> edit { it.copy(bottomMm = value) } }

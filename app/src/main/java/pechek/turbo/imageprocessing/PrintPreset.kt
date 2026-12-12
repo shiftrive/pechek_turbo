@@ -13,7 +13,8 @@ enum class PrintPreset(
     RASTER("raster", "Растр", ProcessingSettings(0.02f, 1.1f, 1f, DitherAlgorithm.BAYER)),
     COARSE("coarse", "Крупный", ProcessingSettings(0.03f, 1.15f, 1f, DitherAlgorithm.FLOYD_STEINBERG), dotScale = 2),
     GRAPHIC("graphic", "Графика", ProcessingSettings(0f, 1f, 1f, DitherAlgorithm.THRESHOLD)),
-    ASCII("ascii", "ASCII", ProcessingSettings(0f, 1f, 1f, DitherAlgorithm.ASCII));
+    ASCII("ascii", "ASCII", ProcessingSettings(0f, 1f, 1f, DitherAlgorithm.ASCII)),
+    NEWSPAPER("newspaper", "Газета", ProcessingSettings(0.02f, 1.12f, 1f));
 
     companion object {
         fun fromId(id: String?): PrintPreset = entries.find { it.id == id } ?: RECEIPT

@@ -45,11 +45,13 @@ data class PrintJob(
     val issue: PrinterIssue? = null,
     val receipt: ReceiptLayout = ReceiptLayout(),
     val fortune: String? = null,
+    val paperSeed: Int = 0,
 ) {
     internal fun encode() = JSONObject().apply {
         put("id", id); put("created", createdAt); put("state", state.name); put("profile", profile.toJson())
         put("preset", preset.id); put("style", style.toJson()); put("aspect", aspect.name)
         put("receipt", receipt.json()); put("fortune", fortune)
+        put("paperSeed", paperSeed)
         put("sample", sample); put("issue", issue?.name)
     }.toString()
 
@@ -62,7 +64,7 @@ data class PrintJob(
                 StyleSettings.fromJson(getJSONObject("style"), preset),
                 PhotoAspect.valueOf(getString("aspect")), getBoolean("sample"),
                 optString("issue").takeIf { it.isNotEmpty() }?.let(PrinterIssue::valueOf),
-                ReceiptLayout.read(optJSONObject("receipt")), optString("fortune").takeIf(String::isNotEmpty),
+                ReceiptLayout.read(optJSONObject("receipt")), optString("fortune").takeIf(String::isNotEmpty), optInt("paperSeed"),
             )
         }
     }
@@ -126,11 +128,14 @@ internal class PrintJobManager(
         launchRunner()
     }
 
-    suspend fun enqueue(source: File?, settings: BoothSettings, previewFortune: String? = null): String = withContext(Dispatchers.IO) {
+    suspend fun enqueue(source: File?, settings: BoothSettings, previewFortune: String? = null, previewSeed: Int = 0): String = withContext(Dispatchers.IO) {
         initialized.await()
         val profile = settings.printer ?: throw PrinterException(PrinterIssue.NO_PRINTER)
         val job = PrintJob(UUID.randomUUID().toString(), System.currentTimeMillis(), JobState.WAITING,
             profile, settings.preset, settings.style, settings.camera.aspect, sample = source == null,
+            paperSeed = if (source == null) previewSeed else if (settings.preset == PrintPreset.NEWSPAPER)
+                pechek.turbo.newspaper.Stories.nextSeed(jobs.value.lastOrNull { it.preset == PrintPreset.NEWSPAPER }?.paperSeed)
+                else 0,
             receipt = settings.receipt, fortune = if (settings.receipt.enabled && settings.receipt.showFortune) {
                 previewFortune?.takeIf { source == null && it in settings.fortunes.lines } ?: settings.fortunes.pick()
             } else null)
@@ -217,7 +222,7 @@ internal class PrintJobManager(
             val encoded = File(directory, "raster.bin")
             val raster = if (encoded.isFile) readRaster(encoded) else {
                 val input = sourceFile(directory).takeUnless { job.sample }
-                val packed = PackedRaster.from(renderer.render(input, job.profile, job.aspect, job.preset, job.style, job.receipt, job.fortune))
+                val packed = PackedRaster.from(renderer.render(input, job.profile, job.aspect, job.preset, job.style, job.receipt, job.fortune, job.paperSeed))
                 writeAtomic(encoded) { stream ->
                     DataOutputStream(stream).apply {
                         writeInt(packed.width)

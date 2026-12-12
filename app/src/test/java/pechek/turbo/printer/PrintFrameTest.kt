@@ -12,6 +12,15 @@ import pechek.turbo.settings.PhotoAspect
 import pechek.turbo.settings.StyleSettings
 
 class PrintFrameTest {
+    @Test fun fullWidthAndFiveAspectRatios() {
+        for (width in listOf(384, 512, 576)) {
+            val profile = PrinterProfile(dotWidth = width)
+            assertEquals(width, profile.imageWidth)
+            assertEquals(listOf(width * 4 / 3, width, width * 16 / 9, width * 3 / 4, width * 9 / 16),
+                PhotoAspect.entries.map { profile.printSpec(it).printHeight })
+        }
+    }
+
     @Test fun livePhotoAndPaperUseTheSameCropAndDotGrid() {
         val profile = PrinterProfile(dotWidth = 160, sideMm = 1, topMm = 2, bottomMm = 3)
         val preset = PrintPreset.GRAPHIC

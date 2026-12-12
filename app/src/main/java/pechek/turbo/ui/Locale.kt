@@ -18,6 +18,7 @@ internal fun PrintPreset.localizedLabel(): String = if (LocalRussian.current) la
     PrintPreset.RETRO -> "Retro"
     PrintPreset.RASTER -> "Raster"
     PrintPreset.COARSE -> "Coarse"
+    PrintPreset.NEWSPAPER -> "Newspaper"
     PrintPreset.ASCII -> "ASCII"
     PrintPreset.GRAPHIC -> "Graphic"
 }
@@ -47,6 +48,7 @@ internal fun PrinterIssue.label(): String = when (this) {
     PrinterIssue.OVERHEAT -> tr("Принтеру нужно остыть", "Printer needs to cool down")
     PrinterIssue.OFFLINE -> tr("Принтер временно недоступен", "Printer is temporarily unavailable")
     PrinterIssue.UNREACHABLE -> tr("Проверьте настройки принтера", "Check printer settings")
+    PrinterIssue.NO_FACE -> tr("Лиц не видно. Переснимите фото", "No faces found. Retake photo")
     PrinterIssue.IMAGE -> tr("Не удалось подготовить снимок", "Could not prepare photo")
     PrinterIssue.STORAGE -> tr("Проверьте свободное место и очередь", "Check storage and print queue")
     PrinterIssue.OUT_OF_MEMORY -> tr("Недостаточно памяти. Попробуйте ещё раз", "Memory is low. Try again")

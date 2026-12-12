@@ -73,6 +73,7 @@ internal fun VisitorButton(symbol: Symbol, label: String, primary: Boolean, enab
 
 @Composable
 internal fun ReviewScreen(page: BoothScreen.Review, settings: BoothSettings, model: BoothViewModel) {
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val camera = settings.camera
     val spec = remember(settings.printer, camera.aspect) {
         (settings.printer ?: PrinterProfile.preview()).printSpec(camera.aspect)
@@ -110,7 +111,7 @@ internal fun ReviewScreen(page: BoothScreen.Review, settings: BoothSettings, mod
         }
         if (photo == null && failed == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Muted)
         Column(
-            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.displayCutout).padding(24.dp),
+            Modifier.align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter).windowInsetsPadding(WindowInsets.displayCutout).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -120,14 +121,16 @@ internal fun ReviewScreen(page: BoothScreen.Review, settings: BoothSettings, mod
                 Text(text, color = Paper, textAlign = TextAlign.Center,
                     modifier = Modifier.background(Ink, RoundedCornerShape(3.dp)).padding(horizontal = 14.dp, vertical = 8.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            val actions: @Composable () -> Unit = {
                 VisitorButton(Symbol.RETAKE, tr("Переснять", "Retake"), primary = false, onClick = model::camera)
-                VisitorButton(
+                if (message != PrinterIssue.NO_FACE) VisitorButton(
                     if (page.issue == null) Symbol.PRINT else Symbol.RETRY,
                     if (page.issue == null) tr("Подтвердить и печатать", "Confirm and print") else tr("Повторить отправку", "Retry sending"),
                     primary = true, enabled = photo != null,
                 ) { if (unknown) prompt = true else model.confirm() }
             }
+            if (landscape) Column(verticalArrangement = Arrangement.spacedBy(16.dp), content = { actions() })
+            else Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { actions() }
         }
     }
     if (prompt) RetryUnknownDialog({ prompt = false }) {

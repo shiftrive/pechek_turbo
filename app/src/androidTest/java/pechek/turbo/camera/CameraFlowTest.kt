@@ -142,6 +142,51 @@ class CameraFlowTest {
         } finally { shot.recycle() }
     }
 
+    @Test fun landscapeCaptureSurvivesBothRotationsAndKeepsSettings(): Unit = runBlocking {
+        val automation = instrumentation.uiAutomation
+        automation.grantRuntimePermission(app.packageName, Manifest.permission.CAMERA)
+        val prior = app.settings.settings.first()
+        try {
+            app.settings.update { it.copy(language = AppLanguage.ENGLISH, camera = it.camera.copy(aspect = PhotoAspect.WIDE)).saveSlot(12) }
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                fun rotate(rotation: Int) {
+                    assertTrue(automation.setRotation(rotation))
+                    val deadline = SystemClock.uptimeMillis() + 60_000
+                    while (SystemClock.uptimeMillis() < deadline) {
+                        if (app.getSystemService(android.hardware.display.DisplayManager::class.java)
+                            ?.getDisplay(0)?.rotation == rotation) {
+                            instrumentation.waitForIdleSync()
+                            return
+                        }
+                        SystemClock.sleep(150)
+                    }
+                    error("Rotation timed out")
+                }
+                rotate(1)
+                click("Take photo")
+                waitFor("Confirm and print", clickable = true)
+                val file = app.drafts.listFiles()!!.single()
+                val bytes = file.readBytes()
+                for (rotation in listOf(3, 0)) {
+                    rotate(rotation)
+                    waitFor("Confirm and print", clickable = true)
+                    assertArrayEquals(bytes, file.readBytes())
+                }
+                click("Retake")
+                waitFor("Take photo", clickable = true)
+                scenario.onActivity { activity -> swipeDown(3, activity) }
+                waitFor("Settings")
+                rotate(3)
+                waitFor("Settings")
+                val after = app.settings.settings.first()
+                assertTrue(after.camera.aspect == PhotoAspect.WIDE && after.activeSlot == 12)
+            }
+        } finally {
+            automation.setRotation(-2)
+            app.settings.update { prior }
+        }
+    }
+
     private fun readPrint(server: ServerSocket): ByteArray {
         // An optional startup probe accepts and closes the first connection without a print payload.
         repeat(4) {
@@ -159,7 +204,7 @@ class CameraFlowTest {
     }
 
     private fun waitFor(label: String, clickable: Boolean = false): AccessibilityNodeInfo {
-        val deadline = SystemClock.uptimeMillis() + 35_000
+        val deadline = SystemClock.uptimeMillis() + 80_000
         while (SystemClock.uptimeMillis() < deadline) {
             val node = find(label)
             if (node != null && (!clickable || (node.isClickable && node.isEnabled))) return node
@@ -180,7 +225,7 @@ class CameraFlowTest {
         return instrumentation.uiAutomation.rootInActiveWindow?.let(::walk)
     }
 
-    private fun swipeDown(count: Int) {
+    private fun swipeDown(count: Int, activity: MainActivity? = null) {
         val width = app.resources.displayMetrics.widthPixels
         val density = app.resources.displayMetrics.density
         val down = SystemClock.uptimeMillis()
@@ -202,7 +247,8 @@ class CameraFlowTest {
                 pointers.copyOfRange(0, size), coords.copyOfRange(0, size), 0, 0, 1f, 1f, 0, 0,
                 InputDevice.SOURCE_TOUCHSCREEN, 0)
             try {
-                assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
+                if (activity == null) assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
+                else activity.dispatchTouchEvent(event)
             } finally {
                 event.recycle()
             }

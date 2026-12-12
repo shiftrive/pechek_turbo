@@ -21,7 +21,8 @@ import pechek.turbo.printer.PrinterProfile
 import java.io.IOException
 
 enum class PhotoAspect(val label: String, val width: Int, val height: Int) {
-    PORTRAIT("3:4", 3, 4), SQUARE("1:1", 1, 1), TALL("9:16", 9, 16)
+    PORTRAIT("3:4", 3, 4), SQUARE("1:1", 1, 1), TALL("9:16", 9, 16),
+    LANDSCAPE("4:3", 4, 3), WIDE("16:9", 16, 9)
 }
 enum class CaptureResolution(val label: String, val edge: Int) {
     STANDARD("1280 px", 1280), HIGH("2048 px", 2048)
@@ -41,6 +42,8 @@ data class CameraSettings(
 data class StyleSettings(
     val filter: ProcessingSettings,
     val invert: Boolean = false,
+    val fontDots: Int = 18,
+    val gapDots: Int = 5,
 ) {
     fun toJson() = JSONObject().apply {
         put("brightness", filter.brightness.toDouble()); put("contrast", filter.contrast.toDouble())
@@ -51,6 +54,7 @@ data class StyleSettings(
             put("asciiAlphabet", filter.asciiAlphabet.name)
         }
         put("invert", invert)
+        put("font", fontDots); put("gap", gapDots)
     }
 
     companion object {
@@ -66,11 +70,15 @@ data class StyleSettings(
                     gamma = optDouble("gamma", defaults.gamma.toDouble()).toFloat(),
                     threshold = optDouble("threshold", defaults.threshold.toDouble()).toFloat(),
                 ),
-                optBoolean("invert"),
+                optBoolean("invert"), optInt("font", 18).coerceIn(10, 36), optInt("gap", 5).coerceIn(0, 24),
             )
         }
     }
 }
+
+data class StyleSlot(val preset: PrintPreset, val style: StyleSettings)
+
+const val SLOT_COUNT = 15
 
 data class BoothSettings(
     val preset: PrintPreset = PrintPreset.RECEIPT,
@@ -82,9 +90,21 @@ data class BoothSettings(
     val theme: AppTheme = AppTheme.ORIGINAL,
     val receipt: ReceiptLayout = ReceiptLayout(),
     val fortunes: FortuneBank = FortuneBank(),
+    val slots: Map<Int, StyleSlot> = emptyMap(),
+    val activeSlot: Int? = null,
 ) {
     val style get() = styles[preset] ?: StyleSettings(preset.defaults)
     val printer get() = profiles.find { it.id == activeId }
+
+    fun saveSlot(index: Int): BoothSettings {
+        require(index in 1..SLOT_COUNT)
+        return copy(slots = slots + (index to StyleSlot(preset, style)), activeSlot = index)
+    }
+
+    fun applySlot(index: Int): BoothSettings {
+        val slot = slots[index] ?: return this
+        return copy(preset = slot.preset, styles = styles + (slot.preset to slot.style), activeSlot = index)
+    }
 
     fun saveProfile(profile: PrinterProfile): BoothSettings {
         profile.validate()
@@ -97,6 +117,10 @@ data class BoothSettings(
 
     private fun toJson() = JSONObject().apply {
         put("receipt", receipt.json()); put("fortunes", fortunes.json())
+        put("selectedSlot", activeSlot)
+        put("slots", JSONObject().apply {
+            slots.forEach { (index, slot) -> put(index.toString(), slot.style.toJson().put("preset", slot.preset.id)) }
+        })
         put("preset", preset.id)
         put("styles", JSONObject().apply { styles.forEach { (preset, style) -> put(preset.id, style.toJson()) } })
         put("profiles", JSONArray().apply { profiles.forEach { put(it.toJson()) } })
@@ -117,7 +141,14 @@ data class BoothSettings(
             val styles = json.optJSONObject("styles")
             val profiles = json.optJSONArray("profiles") ?: JSONArray()
             val camera = json.optJSONObject("camera") ?: JSONObject()
+            val saved = json.optJSONObject("slots")
+            val slots = (1..SLOT_COUNT).mapNotNull { index ->
+                val data = saved?.optJSONObject(index.toString()) ?: return@mapNotNull null
+                val preset = PrintPreset.entries.find { it.id == data.optString("preset") } ?: return@mapNotNull null
+                runCatching { index to StyleSlot(preset, StyleSettings.fromJson(data, preset)) }.getOrNull()
+            }.toMap()
             return BoothSettings(
+                slots = slots, activeSlot = json.optInt("selectedSlot").takeIf { it in slots },
                 receipt = ReceiptLayout.read(json.optJSONObject("receipt")),
                 fortunes = FortuneBank.read(json.optJSONObject("fortunes")),
                 preset = PrintPreset.fromId(json.optString("preset")),

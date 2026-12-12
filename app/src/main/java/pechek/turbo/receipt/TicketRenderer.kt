@@ -25,7 +25,8 @@ internal fun composeTicket(
     context: Context, photo: Raster, spec: PrintSpec, profile: PrinterProfile,
     layout: ReceiptLayout, fortune: String?, check: () -> Unit,
 ): Raster {
-    if (!layout.enabled) return ReceiptRenderer.compose(photo, spec, check)
+    if (!layout.enabled && photo.height == spec.printHeight) return ReceiptRenderer.compose(photo, spec, check)
+    require(photo.width == spec.printWidth)
     val strips = mutableMapOf(ReceiptPart.PHOTO to Strip(photo))
     fun logo(settings: LogoLayout, resource: Int) {
         check()
@@ -51,13 +52,13 @@ internal fun composeTicket(
         }
         strips[ReceiptPart.LOGO] = Strip(raster, x, profile.dots(settings.topMm), profile.dots(settings.bottomMm))
     }
-    logo(layout.logoSettings, when (layout.logo) {
+    if (layout.enabled) logo(layout.logoSettings, when (layout.logo) {
         TicketLogo.SPACE -> R.drawable.ticket_space
         TicketLogo.PENNY -> R.drawable.ticket_penny
         TicketLogo.ROKKOLI -> R.drawable.ticket_rokkoli
     })
     val baseHeight = spec.marginTop + spec.marginBottom + strips.values.sumOf { it.before + it.image.height + it.after }
-    if (layout.showFortune && !fortune.isNullOrBlank()) {
+    if (layout.enabled && layout.showFortune && !fortune.isNullOrBlank()) {
         val gap = profile.dots(layout.fortuneGapMm)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK

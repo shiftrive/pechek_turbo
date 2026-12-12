@@ -193,6 +193,9 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
                     discardDraft()
                     delay(1000)
                     mutableScreen.value = BoothScreen.Camera
+                } else if (job.issue == PrinterIssue.NO_FACE) {
+                    review(BoothScreen.Review(review.file, issue = job.issue))
+                    app.queue.remove(id)
                 } else review(BoothScreen.Review(review.file, id, job.issue))
             }
         }
@@ -231,13 +234,19 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    private val mutablePaperSeed = MutableStateFlow(pechek.turbo.newspaper.Stories.nextSeed())
+    val paperSeed = mutablePaperSeed.asStateFlow()
+    fun shufflePaper() {
+        mutablePaperSeed.value = pechek.turbo.newspaper.Stories.nextSeed(paperSeed.value)
+    }
+
     fun testPrint(config: BoothSettings, previewFortune: String?) {
         if (jobs.value.any { it.sample && it.state.active } || testEnqueuing) return
         testEnqueuing = true
         viewModelScope.launch {
             mutableSettingsIssue.value = null
             try {
-                guard("test print", { mutableSettingsIssue.value = it }) { app.queue.enqueue(null, config, previewFortune) }
+                guard("test print", { mutableSettingsIssue.value = it }) { app.queue.enqueue(null, config, previewFortune, paperSeed.value) }
             } finally {
                 testEnqueuing = false
             }

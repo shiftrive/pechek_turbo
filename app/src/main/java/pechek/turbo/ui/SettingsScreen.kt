@@ -1,6 +1,10 @@
 package pechek.turbo.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
+import pechek.turbo.settings.SLOT_COUNT
+import pechek.turbo.settings.StyleSlot
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,7 +97,24 @@ internal fun SettingsScreen(config: BoothSettings, model: BoothViewModel) {
             IconButton(onClick = model::camera, modifier = Modifier.semantics { contentDescription = back }) {
                 PechekSymbol(Symbol.BACK, color = MaterialTheme.colorScheme.onSurface)
             }
-            Text(tr("Настройки", "Settings"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            val title = tr("Настройки", "Settings")
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).semantics { contentDescription = title },
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (index in 1..SLOT_COUNT) {
+                    val slot = config.slots[index]
+                    val label = if (slot == null) tr("Сохранить в $index", "Save to $index")
+                        else "$index · " + slot.preset.localizedLabel()
+                    FilterChip(selected = index == config.activeSlot, onClick = {
+                        model.update { if (index in it.slots) it.applySlot(index) else it.saveSlot(index) }
+                    }, label = { Text(if (slot == null) "+$index" else "$index") },
+                        modifier = Modifier.semantics { contentDescription = label })
+                }
+            }
+            config.activeSlot?.let { index ->
+                if (config.slots[index] != StyleSlot(config.preset, config.style)) {
+                    TextButton({ model.update { it.saveSlot(index) } }) { Text(tr("Сохранить $index", "Save $index")) }
+                }
+            }
         }
         PrimaryScrollableTabRow(tab.ordinal, edgePadding = 8.dp) {
             SettingsTab.entries.forEach { item ->
@@ -135,6 +156,20 @@ private fun ProcessingSettings(config: BoothSettings, model: BoothViewModel) {
     fun saveStyle() {
         val updated = style
         model.update { settings -> settings.copy(styles = settings.styles + (preset to updated)) }
+    }
+    if (preset == PrintPreset.NEWSPAPER) {
+        TextButton({ model.shufflePaper() }) { Text(tr("Другой фрагмент", "Shuffle stories")) }
+        SettingSlider(tr("Размер шрифта, точки", "Font size, dots"), style.fontDots.toFloat(), 10f..36f, 25, ::saveStyle) {
+            style = style.copy(fontDots = it.toInt())
+        }
+        SettingSlider(tr("Отступ от силуэта, точки", "Silhouette gap, dots"), style.gapDots.toFloat(), 0f..24f, 23, ::saveStyle) {
+            style = style.copy(gapDots = it.toInt())
+        }
+        TextButton({ model.update { it.copy(styles = it.styles - preset) } }) {
+            Text(tr("Сбросить параметры стиля", "Reset style"))
+        }
+        TestPrint(config, model)
+        return
     }
     if (preset == PrintPreset.ASCII) {
         val dots = tr("точек", "dots")
@@ -191,12 +226,13 @@ internal fun PrintPreview(
     val profile = config.printer ?: fallback
     val aspect = config.camera.aspect
     val spec = remember(profile, aspect) { profile.printSpec(aspect) }
-    var previewPhoto by remember(spec, preset, style) { mutableStateOf<Raster?>(null) }
-    var previewFailed by remember(preset, style, profile, aspect, layout, fortune) { mutableStateOf(false) }
-    val preview by produceState<ImageBitmap?>(null, preset, style, profile, aspect, layout, fortune) {
+    val seed by model.paperSeed.collectAsStateWithLifecycle()
+    var previewPhoto by remember(spec, preset, style, seed) { mutableStateOf<Raster?>(null) }
+    var previewFailed by remember(preset, style, profile, aspect, layout, fortune, seed) { mutableStateOf(false) }
+    val preview by produceState<ImageBitmap?>(null, preset, style, profile, aspect, layout, fortune, seed) {
         delay(80)
         value = try {
-            val photo = previewPhoto ?: model.app.renderer.preparePhoto(null, spec, preset, style).also { previewPhoto = it }
+            val photo = previewPhoto ?: model.app.renderer.preparePhoto(null, spec, preset, style, seed).also { previewPhoto = it }
             withContext(Dispatchers.Default) {
                 val raster = composeTicket(model.app, photo, spec, profile, layout, fortune) { ensureActive() }
                 BitmapCodec.toBitmap(raster).asImageBitmap()
@@ -278,7 +314,7 @@ private fun CameraOptions(config: BoothSettings, model: BoothViewModel) {
     Toggle(tr("Зеркальный снимок", "Mirror captured photo"), camera.mirrorPhoto) { value ->
         model.update { it.copy(camera = it.camera.copy(mirrorPhoto = value)) }
     }
-    Choice(tr("Соотношение сторон снимка", "Photo aspect ratio"), PhotoAspect.entries, camera.aspect, { it.label }) { value ->
+    Choice(tr("Формат фото", "Photo format"), PhotoAspect.entries, camera.aspect, { it.label }) { value ->
         model.update { it.copy(camera = it.camera.copy(aspect = value)) }
     }
     Choice(tr("Размер снимка", "Capture resolution"), CaptureResolution.entries, camera.resolution, { it.label }) { value ->

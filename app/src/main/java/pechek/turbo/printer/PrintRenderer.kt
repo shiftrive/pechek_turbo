@@ -50,22 +50,27 @@ class PrintRenderer(private val context: Context) {
         style: StyleSettings,
         receipt: ReceiptLayout = ReceiptLayout(),
         fortune: String? = null,
+        paperSeed: Int = 0,
     ): Raster {
         val spec = profile.printSpec(aspect)
-        val photo = preparePhoto(file, spec, preset, style)
+        val photo = preparePhoto(file, spec, preset, style, paperSeed)
         return withContext(Dispatchers.Default) {
             composeTicket(context, photo, spec, profile, receipt, fortune) { ensureActive() }
         }
     }
 
-    internal suspend fun preparePhoto(file: File?, spec: PrintSpec, preset: PrintPreset, style: StyleSettings): Raster {
+    internal suspend fun preparePhoto(file: File?, spec: PrintSpec, preset: PrintPreset, style: StyleSettings, seed: Int = 0): Raster {
         val source = withContext(Dispatchers.IO) {
             if (file == null) samplePhoto() else BitmapCodec.decode(file, applyExif = true)
         }
         return withContext(Dispatchers.Default) {
-            renderPrintPhoto(source, spec, preset, style) { ensureActive() }
+            if (preset == PrintPreset.NEWSPAPER) {
+                newspaper.render(source, spec, style, seed, file == null) { ensureActive() }
+            } else renderPrintPhoto(source, spec, preset, style) { ensureActive() }
         }
     }
+
+    private val newspaper = pechek.turbo.newspaper.Newspaper(context)
 
     private fun samplePhoto(): Raster {
         val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.test_photo)
