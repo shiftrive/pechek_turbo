@@ -17,14 +17,14 @@ def migrate():
     if b"config" not in settings or b'"preset"' not in settings:
         raise SystemExit("Не удалось прочитать настройки старой версии.")
     shell(f"am force-stop {DESTINATION}")
-    # A hard link only succeeds when the destination does not exist.
+    # Android can forbid hard links. Publish the verified file without replacing existing settings.
     prefix = f"run-as {DESTINATION} sh -c "
     temp = FILE + ".import"
     try:
         shell(prefix + f"'mkdir -p files/datastore && cat > {temp}'", settings)
         if shell(f"run-as {DESTINATION} cat {temp}") != settings:
             raise SystemExit("Ошибка проверки копии.")
-        shell(prefix + f"'ln {temp} {FILE}'")
+        shell(prefix + f"'test ! -e {FILE} && mv -n {temp} {FILE} && test ! -e {temp}'")
     finally:
         shell(f"run-as {DESTINATION} rm -f {temp}")
     print("Настройки перенесены. Можно открыть версию 1.6.")
