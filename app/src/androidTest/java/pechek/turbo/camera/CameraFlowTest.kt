@@ -128,8 +128,22 @@ class CameraFlowTest {
                 press("Receipt builder")
                 waitFor("Customize receipt")
                 press("Enlarge preview")
+                // Android 9 can keep the dismissed dialog in the accessibility cache.
+                // Verify the actual transfer of focus back to the builder window.
+                fun waitForActivityFocus(expected: Boolean) {
+                    val deadline = SystemClock.uptimeMillis() + 30_000
+                    while (SystemClock.uptimeMillis() < deadline) {
+                        var focused = false
+                        scenario.onActivity { focused = it.hasWindowFocus() }
+                        if (focused == expected) return
+                        SystemClock.sleep(125)
+                    }
+                    error("Expected activity focus: $expected")
+                }
+                waitFor("Close")
+                waitForActivityFocus(false)
                 press("Close")
-                waitFor("Customize receipt")
+                waitForActivityFocus(true)
             }
         } finally { app.settings.update { prior } }
     }
