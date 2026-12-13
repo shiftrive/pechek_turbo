@@ -218,7 +218,7 @@ private fun ProcessingSettings(config: BoothSettings, model: BoothViewModel) {
 internal fun PrintPreview(
     config: BoothSettings, model: BoothViewModel, style: StyleSettings = config.style,
     layout: ReceiptLayout = config.receipt,
-    fortune: String? = config.fortunes.lines.firstOrNull(),
+    fortune: String? = config.activeFortunes.lines.firstOrNull(),
     compact: Boolean = false,
 ) {
     val preset = config.preset
@@ -290,7 +290,7 @@ private fun DrawScope.drawPreview(image: ImageBitmap) {
 }
 
 @Composable
-internal fun TestPrint(config: BoothSettings, model: BoothViewModel, fortune: String? = config.fortunes.lines.firstOrNull()) {
+internal fun TestPrint(config: BoothSettings, model: BoothViewModel, fortune: String? = config.activeFortunes.lines.firstOrNull()) {
     val jobs by model.jobs.collectAsStateWithLifecycle()
     val last = jobs.lastOrNull { it.sample }
     Button(onClick = { model.testPrint(config, fortune) }, enabled = config.printer != null && last?.state?.active != true) {

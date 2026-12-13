@@ -37,6 +37,12 @@ class PrintQueueTest {
             fortunes = FortuneBank("Зима.txt", listOf("До встречи!", "Вас ждёт путешествие!")))
     )
 
+    @Test fun sendsTheSelectedBundledPredictionWithItsStyle() = checkTcpReceipt(
+        BoothSettings(useNewYear = true, receipt = ReceiptLayout(enabled = true, showLogo = false,
+            fortuneStyle = pechek.turbo.receipt.FortuneStyle(font = pechek.turbo.receipt.FortuneFont.MONTSERRAT,
+                bold = true, italic = true, frame = pechek.turbo.receipt.FortuneFrame.BOX)))
+    )
+
     private fun checkTcpReceipt(config: BoothSettings) = runBlocking {
         val root = File(context.cacheDir, "queue-test-${UUID.randomUUID()}").apply { mkdirs() }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -55,7 +61,7 @@ class PrintQueueTest {
                 val profile = PrinterProfile(name = "Local printer", address = "127.0.0.1", port = server.localPort,
                     feedMm = 0, capabilities = PrinterCapabilities(pauseMs = 0))
                 val settings = config.saveProfile(profile)
-                val chosen = config.fortunes.lines.lastOrNull()
+                val chosen = config.activeFortunes.lines.lastOrNull()
                 val id = queue.enqueue(null, settings, chosen)
                 val state = withTimeout(15_000) {
                     queue.jobs.first { jobs -> jobs.any { it.id == id && !it.state.active } }.single()
@@ -79,6 +85,48 @@ class PrintQueueTest {
                 queue.cleanup()
                 assertFalse(File(root, "queue/$id/raster.bin").exists())
             }
+        } finally {
+            scope.cancel()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun persistedDrawsSkipTestsAndRetriesAndResumeAfterRestart() = runBlocking {
+        val root = File(context.cacheDir, "draw-test-${UUID.randomUUID()}").apply { mkdirs() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val directory = File(root, "queue")
+            val profile = PrinterProfile.preview()
+            val bank = FortuneBank("импорт.txt", listOf("Один", "Два", "Один"))
+            val settings = BoothSettings(receipt = ReceiptLayout(enabled = true), fortunes = bank).saveProfile(profile)
+            val driver = object : PrinterDriver {
+                override val id = "escpos"
+                override suspend fun probe(profile: PrinterProfile) = Unit
+                override suspend fun print(profile: PrinterProfile, raster: PackedRaster, beforeTransfer: suspend () -> Unit): PrintCompletion {
+                    throw IOException("unplugged")
+                }
+            }
+            fun manager() = PrintJobManager(directory, PrinterManager(ConnectionFactory(context), listOf(driver)),
+                PrintRenderer(context), Diagnostics(File(root, "test.log")), scope)
+            val source = File(root, "input.jpg")
+            context.resources.openRawResource(pechek.turbo.R.drawable.test_photo).use { source.writeBytes(it.readBytes()) }
+            var queue = manager()
+            suspend fun finished(id: String) = withTimeout(60_000) {
+                queue.jobs.first { jobs -> jobs.any { it.id == id && !it.state.active } }.first { it.id == id }
+            }
+            val first = finished(queue.enqueue(source, settings))
+            assertTrue(first.fortune in bank.lines)
+            val progress = File(directory, "custom.draw")
+            val saved = progress.readBytes()
+            assertEquals("Один", finished(queue.enqueue(null, settings, "Один")).fortune)
+            assertTrue(queue.retry(first.id, false))
+            assertEquals(first.fortune, finished(first.id).fortune)
+            assertArrayEquals(saved, progress.readBytes())
+            assertTrue(queue.remove(first.id))
+            queue = manager()
+            val second = finished(queue.enqueue(source, settings))
+            assertTrue(second.fortune in bank.lines)
+            assertFalse(second.fortune == first.fortune)
         } finally {
             scope.cancel()
             root.deleteRecursively()

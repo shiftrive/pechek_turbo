@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import pechek.turbo.receipt.ReceiptLayout
@@ -92,7 +94,9 @@ data class BoothSettings(
     val fortunes: FortuneBank = FortuneBank(),
     val slots: Map<Int, StyleSlot> = emptyMap(),
     val activeSlot: Int? = null,
+    val useNewYear: Boolean = false,
 ) {
+    val activeFortunes get() = if (useNewYear) FortuneBank.newYear else fortunes
     val style get() = styles[preset] ?: StyleSettings(preset.defaults)
     val printer get() = profiles.find { it.id == activeId }
 
@@ -117,6 +121,7 @@ data class BoothSettings(
 
     private fun toJson() = JSONObject().apply {
         put("receipt", receipt.json()); put("fortunes", fortunes.json())
+        put("newYear", useNewYear)
         put("selectedSlot", activeSlot)
         put("slots", JSONObject().apply {
             slots.forEach { (index, slot) -> put(index.toString(), slot.style.toJson().put("preset", slot.preset.id)) }
@@ -148,6 +153,7 @@ data class BoothSettings(
                 runCatching { index to StyleSlot(preset, StyleSettings.fromJson(data, preset)) }.getOrNull()
             }.toMap()
             return BoothSettings(
+                useNewYear = json.optBoolean("newYear"),
                 slots = slots, activeSlot = json.optInt("selectedSlot").takeIf { it in slots },
                 receipt = ReceiptLayout.read(json.optJSONObject("receipt")),
                 fortunes = FortuneBank.read(json.optJSONObject("fortunes")),
@@ -183,7 +189,10 @@ private val Context.boothDataStore by preferencesDataStore("booth", ReplaceFileC
 class SettingsRepository(context: Context) {
     private val store = context.boothDataStore
     private val key = stringPreferencesKey("config")
-    val settings = store.data.map { BoothSettings.decode(it[key]) }.retryWhen { error, _ ->
+    val settings = store.data.map { prefs ->
+        // Warm the bundled list off the UI thread, retaining the owner's imported bank.
+        BoothSettings.decode(prefs[key]).also { if (it.useNewYear) it.activeFortunes.sequence }
+    }.flowOn(Dispatchers.IO).retryWhen { error, _ ->
         if (error is IOException) {
             emit(BoothSettings())
             delay(2000)

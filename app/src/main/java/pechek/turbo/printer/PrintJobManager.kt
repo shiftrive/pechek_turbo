@@ -136,9 +136,7 @@ internal class PrintJobManager(
             paperSeed = if (source == null) previewSeed else if (settings.preset == PrintPreset.NEWSPAPER)
                 pechek.turbo.newspaper.Stories.nextSeed(jobs.value.lastOrNull { it.preset == PrintPreset.NEWSPAPER }?.paperSeed)
                 else 0,
-            receipt = settings.receipt, fortune = if (settings.receipt.enabled && settings.receipt.showFortune) {
-                previewFortune?.takeIf { source == null && it in settings.fortunes.lines } ?: settings.fortunes.pick()
-            } else null)
+            receipt = settings.receipt)
         changes.withLock {
             cleanupLocked()
             if (mutableJobs.value.count { !it.state.delivered } >= MAX_RETAINED) {
@@ -154,7 +152,12 @@ internal class PrintJobManager(
                         source.inputStream().use { it.copyTo(output) }
                     }
                 }
-                publish(job)
+                val fortune = if (!settings.receipt.enabled || !settings.receipt.showFortune) null
+                    else if (job.sample) {
+                        val bank = settings.activeFortunes
+                        previewFortune?.takeIf { it in bank.lines } ?: bank.pick()
+                    } else reserveFortune(settings)
+                publish(job.copy(fortune = fortune))
             } catch (error: Exception) {
                 directory.deleteRecursively()
                 throw error
@@ -162,6 +165,16 @@ internal class PrintJobManager(
         }
         launchRunner()
         job.id
+    }
+
+    // Called under changes.withLock, once per new visitor job. Copies and retries use the job snapshot.
+    private fun reserveFortune(settings: BoothSettings): String? {
+        val file = File(root, if (settings.useNewYear) "new-year-2027.draw" else "custom.draw")
+        val state = if (file.isFile) file.readBytes() else null
+        val last = mutableJobs.value.lastOrNull { !it.sample && it.fortune != null }?.fortune
+        val draw = settings.activeFortunes.sequence.draw(state, last) ?: return null
+        writeAtomic(file) { it.write(draw.state) }
+        return draw.text
     }
 
     suspend fun retry(id: String, confirmedUnknown: Boolean): Boolean = withContext(Dispatchers.IO) {

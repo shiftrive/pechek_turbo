@@ -66,4 +66,68 @@ class ReceiptLayoutTest {
         assertEquals(settings, BoothSettings.decode(settings.encode()))
         assertFalse(BoothSettings.decode("{}").receipt.enabled)
     }
+
+
+    @Test fun bundledPredictionsAndCustomFileSurviveSwitchingAndRestore() {
+        val style = FortuneStyle(FortuneFont.MONTSERRAT, true, true, true, LogoAlign.LEFT,
+            FortuneFrame.DASHES, 2, 4, 6, 1)
+        val custom = FortuneBank("свой.txt", listOf("Одна строка"))
+        val settings = BoothSettings(receipt = ReceiptLayout(enabled = true, showLogo = false, fortuneStyle = style),
+            fortunes = custom, useNewYear = true)
+        val restored = BoothSettings.decode(settings.encode())
+        assertEquals(settings, restored)
+        val lines = restored.activeFortunes.lines
+        assertEquals(500, lines.size)
+        assertEquals(500, lines.distinct().size)
+        assertTrue(lines.all { it.length in 10..120 })
+        assertEquals(custom, restored.copy(useNewYear = false).activeFortunes)
+        assertEquals(FortuneStyle(), ReceiptLayout.read(org.json.JSONObject("""{"enabled":true}""")).fortuneStyle)
+    }
+
+    @Test fun fontVariantsAlignmentAndCaseChangeThePrintedTextOnly() {
+        fun prediction(style: FortuneStyle, text: String = "Ёжик") =
+            render(ReceiptLayout(enabled = true, showLogo = false, fortuneStyle = style), text)
+                .pixels.drop(photo.pixels.size)
+        val regular = FortuneStyle(font = FortuneFont.MONTSERRAT)
+        val samples = listOf(regular, regular.copy(bold = true), regular.copy(italic = true),
+            regular.copy(bold = true, italic = true)).map { prediction(it) }
+        assertEquals(4, samples.distinct().size)
+        assertEquals(FortuneFont.entries.size, FortuneFont.entries.map { prediction(regular.copy(font = it)) }.distinct().size)
+        assertEquals(prediction(regular, "ЁЖИК"), prediction(regular.copy(uppercase = true)))
+        for (align in LogoAlign.entries) {
+            val text = prediction(regular.copy(align = align))
+            val center = text.indices.filter { text[it] == BLACK }.map { it % 384 }.average()
+            assertTrue(center in when (align) {
+                LogoAlign.LEFT -> 0.0..100.0
+                LogoAlign.RIGHT -> 284.0..384.0
+                LogoAlign.CENTER -> 172.0..212.0
+            })
+        }
+    }
+
+    @Test fun boxedFortuneAbovePhotoRespectsAllFourMargins() {
+        val style = FortuneStyle(frame = FortuneFrame.BOX, leftMm = 1, rightMm = 3, bottomMm = 4)
+        val layout = ReceiptLayout(enabled = true, showLogo = false, fortuneGapMm = 2,
+            fortuneStyle = style).move(ReceiptPart.FORTUNE, -2)
+        val text = "Скоро на твоей кухне появится новый любимый рецепт."
+        val ticket = render(layout, text)
+        val end = ticket.pixels.size - photo.pixels.size
+        assertArrayEquals(photo.pixels, ticket.pixels.copyOfRange(end, ticket.pixels.size))
+        val ink = (0 until end).filter { ticket.pixels[it] == BLACK }
+        assertEquals(profile.dots(1), ink.minOf { it % 384 })
+        assertEquals(383 - profile.dots(3), ink.maxOf { it % 384 })
+        assertEquals(profile.dots(2), ink.first() / 384)
+        assertEquals(end / 384 - profile.dots(4) - 1, ink.last() / 384)
+        assertTrue(render(layout.copy(fortuneStyle = style.copy(lineGapMm = 2)), text).height > ticket.height)
+        assertArrayEquals(photo.pixels, render(layout, null).pixels)
+        for (frame in FortuneFrame.entries) {
+            val narrow = profile.copy(dotWidth = 128, dpi = 600)
+            val sample = Raster(128, 128, IntArray(128 * 128) { WHITE })
+            val result = composeTicket(context, sample, narrow.printSpec(PhotoAspect.SQUARE), narrow,
+                layout.copy(textMm = 6, fortuneStyle = style.copy(frame = frame, leftMm = 12, rightMm = 12,
+                    lineGapMm = 4, italic = true)), "Щ".repeat(320)) {}
+            assertTrue(result.height <= MAX_TICKET_ROWS)
+            assertTrue(result.pixels.any { it == BLACK })
+        }
+    }
 }

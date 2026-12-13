@@ -36,6 +36,42 @@ data class LogoLayout(
     }
 }
 
+enum class FortuneFont { SANS, SERIF, MONO, CONDENSED, MONTSERRAT }
+enum class FortuneFrame { NONE, LINES, DASHES, BOX }
+
+data class FortuneStyle(
+    val font: FortuneFont = FortuneFont.SANS,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val uppercase: Boolean = false,
+    val align: LogoAlign = LogoAlign.CENTER,
+    val frame: FortuneFrame = FortuneFrame.NONE,
+    val leftMm: Int = 0,
+    val rightMm: Int = 0,
+    val bottomMm: Int = 0,
+    val lineGapMm: Int = 0,
+) {
+    fun json() = JSONObject().apply {
+        put("font", font.name); put("bold", bold); put("italic", italic); put("upper", uppercase)
+        put("align", align.name); put("frame", frame.name)
+        put("left", leftMm); put("right", rightMm); put("bottom", bottomMm); put("lineGap", lineGapMm)
+    }
+
+    companion object {
+        fun read(data: JSONObject?): FortuneStyle {
+            if (data == null) return FortuneStyle()
+            return FortuneStyle(
+                font = FortuneFont.entries.find { it.name == data.optString("font") } ?: FortuneFont.SANS,
+                bold = data.optBoolean("bold"), italic = data.optBoolean("italic"), uppercase = data.optBoolean("upper"),
+                align = LogoAlign.entries.find { it.name == data.optString("align") } ?: LogoAlign.CENTER,
+                frame = FortuneFrame.entries.find { it.name == data.optString("frame") } ?: FortuneFrame.NONE,
+                leftMm = data.optInt("left").coerceIn(0, 12), rightMm = data.optInt("right").coerceIn(0, 12),
+                bottomMm = data.optInt("bottom").coerceIn(0, 12), lineGapMm = data.optInt("lineGap").coerceIn(0, 4),
+            )
+        }
+    }
+}
+
 data class ReceiptLayout(
     val enabled: Boolean = false,
     val logo: TicketLogo = TicketLogo.SPACE,
@@ -46,6 +82,8 @@ data class ReceiptLayout(
     val fortuneGapMm: Int = 3,
     val textMm: Int = 4,
     val rokkoli: LogoLayout = LogoLayout(widthPercent = 85),
+    val showLogo: Boolean = true,
+    val fortuneStyle: FortuneStyle = FortuneStyle(),
 ) {
     val logoSettings get() = when (logo) {
         TicketLogo.SPACE -> space
@@ -71,6 +109,7 @@ data class ReceiptLayout(
         put("enabled", enabled); put("logo", logo.name); put("order", JSONArray(order.map { it.name }))
         put("space", space.json()); put("penny", penny.json()); put("fortune", showFortune)
         put("rokkoli", rokkoli.json())
+        put("showLogo", showLogo); put("fortuneStyle", fortuneStyle.json())
         put("gap", fortuneGapMm); put("textMm", textMm)
     }
 
@@ -88,16 +127,23 @@ data class ReceiptLayout(
                 LogoLayout.read(data.optJSONObject("penny"), defaults.penny),
                 data.optBoolean("fortune", true), data.optInt("gap", 3).coerceIn(0, 12),
                 data.optInt("textMm", 4).coerceIn(2, 6),
-                LogoLayout.read(data.optJSONObject("rokkoli"), defaults.rokkoli))
+                LogoLayout.read(data.optJSONObject("rokkoli"), defaults.rokkoli),
+                data.optBoolean("showLogo", true), FortuneStyle.read(data.optJSONObject("fortuneStyle")))
         }
     }
 }
 
 data class FortuneBank(val name: String = "", val lines: List<String> = emptyList()) {
+    internal val sequence by lazy { FortuneSequence(lines) }
     fun pick(random: Random = Random.Default): String? = lines.randomOrNull(random)
     fun json() = JSONObject().apply { put("name", name); put("lines", JSONArray(lines)) }
 
     companion object {
+        val newYear by lazy {
+            val file = "predictions-2027.txt"
+            requireNotNull(FortuneBank::class.java.getResourceAsStream("/$file")).use { import(file, it) }
+        }
+
         fun read(data: JSONObject?): FortuneBank {
             val lines = data?.optJSONArray("lines") ?: return FortuneBank()
             return FortuneBank(data.optString("name"), (0 until lines.length()).map { lines.getString(it) })

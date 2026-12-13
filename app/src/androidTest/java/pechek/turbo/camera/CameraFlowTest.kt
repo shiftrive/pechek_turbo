@@ -116,9 +116,9 @@ class CameraFlowTest {
             app.settings.update { it.copy(language = AppLanguage.ENGLISH,
                 receipt = pechek.turbo.receipt.ReceiptLayout(enabled = true, logo = pechek.turbo.receipt.TicketLogo.PENNY),
                 fortunes = pechek.turbo.receipt.FortuneBank("winter.txt", listOf("В новом году вас ждёт путешествие!"))) }
-            ActivityScenario.launch(MainActivity::class.java).use {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 waitFor("Take photo", clickable = true)
-                swipeDown(3)
+                scenario.onActivity { activity -> swipeDown(3, activity) }
                 waitFor("Settings")
                 fun press(label: String) {
                     var node = waitFor(label)
@@ -126,10 +126,10 @@ class CameraFlowTest {
                     assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
                 }
                 press("Receipt builder")
-                waitFor("Receipt with logo")
+                waitFor("Customize receipt")
                 press("Enlarge preview")
                 press("Close")
-                waitFor("Receipt with logo")
+                waitFor("Customize receipt")
             }
         } finally { app.settings.update { prior } }
     }
