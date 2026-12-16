@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import pechek.turbo.settings.forVisitor
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
@@ -51,7 +53,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by model.settings.collectAsStateWithLifecycle()
             val screen by model.screen.collectAsStateWithLifecycle()
+            val turn by model.turn.collectAsStateWithLifecycle()
             val config = settings
+            val visitor = remember(config, turn) { config?.forVisitor(turn) }
             val russian = when (config?.language) {
                 AppLanguage.ENGLISH -> false
                 AppLanguage.RUSSIAN -> true
@@ -61,10 +65,10 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalRussian provides russian) {
                 PechekTheme(light = light) {
                     Surface(Modifier.fillMaxSize()) {
-                        if (config == null) Box(Modifier.fillMaxSize())
+                        if (config == null || visitor == null) Box(Modifier.fillMaxSize())
                         else when (val page = screen) {
-                            BoothScreen.Camera -> CameraScreen(config, model)
-                            is BoothScreen.Review -> ReviewScreen(page, config, model)
+                            BoothScreen.Camera -> CameraScreen(visitor, model)
+                            is BoothScreen.Review -> ReviewScreen(page, visitor, model)
                             is BoothScreen.Printing -> PrintingScreen(page.state)
                             BoothScreen.Settings -> SettingsScreen(config, model)
                         }

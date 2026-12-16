@@ -24,6 +24,9 @@ import pechek.turbo.printer.PrinterException
 import pechek.turbo.printer.PrinterIssue
 import pechek.turbo.printer.PrinterProfile
 import pechek.turbo.settings.BoothSettings
+import pechek.turbo.settings.StyleSlot
+import pechek.turbo.settings.StyleTurn
+import pechek.turbo.settings.forVisitor
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -55,6 +58,10 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
     val screen = mutableScreen.asStateFlow()
     val settings = app.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val jobs = app.queue.jobs
+    private val mutableTurn = MutableStateFlow(StyleTurn())
+    val turn = mutableTurn.asStateFlow()
+    private var usedStyle: StyleSlot? = null
+    private var capturedStyle: StyleSlot? = null
     val logs = app.diagnostics.entries
     private val mutableProbe = MutableStateFlow<ProbeResult?>(null)
     val probe = mutableProbe.asStateFlow()
@@ -67,6 +74,8 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
     init {
         viewModelScope.launch {
             guard("queue startup", { mutableSettingsIssue.value = it }) { app.queue.resumePending() }
+            val last = jobs.value.lastOrNull { !it.sample }
+            if (last != null && draft == null) mutableTurn.value = StyleTurn(previous = StyleSlot(last.preset, last.style))
             settings.first { it != null }?.printer?.takeUnless { it.transport == Transport.DIRECT_ETHERNET }?.let(::probe)
         }
     }
@@ -131,6 +140,8 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
 
     fun beginCapture(): File? {
         if (screen.value != BoothScreen.Camera || capturePending) return null
+        val visitor = settings.value?.forVisitor(turn.value) ?: return null
+        capturedStyle = StyleSlot(visitor.preset, visitor.style)
         capturePending = true
         return File(app.drafts, "${UUID.randomUUID()}.jpg").also { draft = it }
     }
@@ -169,7 +180,9 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
 
     fun confirm(confirmedUnknown: Boolean = false) {
         val review = screen.value as? BoothScreen.Review ?: return
-        val config = settings.value ?: return
+        val chosen = capturedStyle ?: return
+        val current = settings.value ?: return
+        val config = current.copy(preset = chosen.preset, styles = current.styles + (chosen.preset to chosen.style))
         val existingId = review.jobId
         val previous = jobs.value.firstOrNull { it.id == existingId }
         if (previous?.state == JobState.UNKNOWN && !confirmedUnknown) return
@@ -181,6 +194,7 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
                     if (!app.queue.retry(existingId, confirmedUnknown)) throw PrinterException(PrinterIssue.STORAGE, "Job no longer retryable")
                     existingId
                 }
+                usedStyle = chosen
                 var finished: PrintJob? = null
                 jobs.first { jobs ->
                     val task = jobs.firstOrNull { it.id == id } ?: return@first false
@@ -302,6 +316,9 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
     }
 
     private fun discardDraft() {
+        usedStyle?.let { mutableTurn.value = StyleTurn(previous = it) }
+        usedStyle = null
+        capturedStyle = null
         expiration?.cancel()
         expiration = null
         draft?.let(::delete)

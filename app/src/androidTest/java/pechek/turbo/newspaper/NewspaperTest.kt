@@ -44,6 +44,28 @@ class NewspaperTest {
         assertNotEquals(Stories.text(seed).take(35), Stories.text(Stories.nextSeed(seed)).take(35))
     }
 
+    @Test fun mixedStylesRoundTripAndOnlyChangePortraits() {
+        val ascii = PrintPreset.ASCII
+        val recipe = Recipe(listOf(Step(Effect.HATCH, 64, true), Step(Effect.ECHO, enabled = false)),
+            InkLayer(ascii, ascii.defaults.copy(asciiScale = 2, asciiContours = 1.5f), true),
+            Blend.DIAGONAL, 40, newspaper = true)
+        val mix = StyleSettings(PrintPreset.RETRO.defaults, recipe = recipe)
+        val config = BoothSettings(preset = PrintPreset.RETRO, styles = mapOf(PrintPreset.RETRO to mix))
+            .saveSlot(1).copy(preset = PrintPreset.RECEIPT).saveSlot(15)
+            .copy(generator = Generator(RotationMode.SLOTS, setOf(Effect.ECHO), 1, 45, false, setOf(1, 15)))
+        val restored = BoothSettings.decode(config.encode())
+        assertEquals(config, restored)
+        assertEquals(mix, restored.applySlot(1).style)
+        val task = PrintJob("1", 12L, JobState.WAITING, profile, PrintPreset.RETRO, mix, PhotoAspect.PORTRAIT, false)
+        assertEquals(task, PrintJob.decode(task.encode()))
+        val head = Portrait(Raster(64, 64, IntArray(4096) { Color.GRAY }), BooleanArray(4096) { true })
+        val a = layout(listOf(head), spec, style, 19) {}
+        val b = layout(listOf(head), spec, mix, 19, PrintPreset.RETRO) {}
+        assertFalse(a.pixels.contentEquals(b.pixels))
+        assertArrayEquals(a.pixels.copyOf(75 * a.width), b.pixels.copyOf(75 * b.width))
+        assertArrayEquals(b.pixels, layout(listOf(head), spec, restored.applySlot(1).style, 19, PrintPreset.RETRO) {}.pixels)
+    }
+
     @Test fun textWrapsAroundWhiteHeadsAndPageGrows() {
         val mask = BooleanArray(64 * 64) { true }
         val white = Portrait(Raster(64, 64, IntArray(mask.size) { Color.WHITE }), mask)

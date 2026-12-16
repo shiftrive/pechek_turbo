@@ -46,6 +46,7 @@ data class StyleSettings(
     val invert: Boolean = false,
     val fontDots: Int = 18,
     val gapDots: Int = 5,
+    val recipe: Recipe = Recipe(),
 ) {
     fun toJson() = JSONObject().apply {
         put("brightness", filter.brightness.toDouble()); put("contrast", filter.contrast.toDouble())
@@ -55,12 +56,13 @@ data class StyleSettings(
             put("asciiContours", filter.asciiContours.toDouble())
             put("asciiAlphabet", filter.asciiAlphabet.name)
         }
+        if (recipe != Recipe()) put("recipe", recipe.json())
         put("invert", invert)
         put("font", fontDots); put("gap", gapDots)
     }
 
     companion object {
-        fun fromJson(json: JSONObject, preset: PrintPreset) = with(json) {
+        fun fromJson(json: JSONObject, preset: PrintPreset, readRecipe: Boolean = true) = with(json) {
             val defaults = preset.defaults
             StyleSettings(
                 defaults.copy(
@@ -73,6 +75,7 @@ data class StyleSettings(
                     threshold = optDouble("threshold", defaults.threshold.toDouble()).toFloat(),
                 ),
                 optBoolean("invert"), optInt("font", 18).coerceIn(10, 36), optInt("gap", 5).coerceIn(0, 24),
+                if (readRecipe) Recipe.read(optJSONObject("recipe")) else Recipe(),
             )
         }
     }
@@ -95,6 +98,7 @@ data class BoothSettings(
     val slots: Map<Int, StyleSlot> = emptyMap(),
     val activeSlot: Int? = null,
     val useNewYear: Boolean = false,
+    val generator: Generator = Generator(),
 ) {
     val activeFortunes get() = if (useNewYear) FortuneBank.newYear else fortunes
     val style get() = styles[preset] ?: StyleSettings(preset.defaults)
@@ -122,6 +126,7 @@ data class BoothSettings(
     private fun toJson() = JSONObject().apply {
         put("receipt", receipt.json()); put("fortunes", fortunes.json())
         put("newYear", useNewYear)
+        put("generator", generator.json())
         put("selectedSlot", activeSlot)
         put("slots", JSONObject().apply {
             slots.forEach { (index, slot) -> put(index.toString(), slot.style.toJson().put("preset", slot.preset.id)) }
@@ -154,6 +159,7 @@ data class BoothSettings(
             }.toMap()
             return BoothSettings(
                 useNewYear = json.optBoolean("newYear"),
+                generator = Generator.read(json.optJSONObject("generator"), slots.keys),
                 slots = slots, activeSlot = json.optInt("selectedSlot").takeIf { it in slots },
                 receipt = ReceiptLayout.read(json.optJSONObject("receipt")),
                 fortunes = FortuneBank.read(json.optJSONObject("fortunes")),

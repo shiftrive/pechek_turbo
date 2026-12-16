@@ -124,6 +124,8 @@ internal fun SettingsScreen(config: BoothSettings, model: BoothViewModel) {
         key(tab) {
             if (tab == SettingsTab.RECEIPT) {
                 ReceiptBuilder(config, model)
+            } else if (tab == SettingsTab.PROCESSING) {
+                ProcessingSettings(config, model)
             } else Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -131,7 +133,7 @@ internal fun SettingsScreen(config: BoothSettings, model: BoothViewModel) {
                 val issue by model.settingsIssue.collectAsStateWithLifecycle()
                 issue?.let { Text(it.label(), color = MaterialTheme.colorScheme.error) }
                 when (tab) {
-                    SettingsTab.PROCESSING -> ProcessingSettings(config, model)
+                    SettingsTab.PROCESSING -> Unit
                     SettingsTab.RECEIPT -> Unit
                     SettingsTab.PRINTER -> PrinterSettings(config, model)
                     SettingsTab.PRINT -> PrintParameters(config, model)
@@ -147,71 +149,62 @@ internal fun SettingsScreen(config: BoothSettings, model: BoothViewModel) {
 private fun ProcessingSettings(config: BoothSettings, model: BoothViewModel) {
     val preset = config.preset
     var style by remember(preset, config.style) { mutableStateOf(config.style) }
-    val styleLabels = PrintPreset.entries.map { it.localizedLabel() }
-    Choice(tr("Стиль", "Style"), PrintPreset.entries, preset, { styleLabels[it.ordinal] }) { selected ->
-        model.update { it.copy(preset = selected) }
-    }
-    PrintPreview(config, model, style)
-
     fun saveStyle() {
         val updated = style
         model.update { settings -> settings.copy(styles = settings.styles + (preset to updated)) }
     }
-    if (preset == PrintPreset.NEWSPAPER) {
-        TextButton({ model.shufflePaper() }) { Text(tr("Другой фрагмент", "Shuffle stories")) }
-        SettingSlider(tr("Размер шрифта, точки", "Font size, dots"), style.fontDots.toFloat(), 10f..36f, 25, ::saveStyle) {
-            style = style.copy(fontDots = it.toInt())
+    val current = config.copy(styles = config.styles + (preset to style))
+    MixerLayout(current, model, { style = it }, ::saveStyle) {
+        if (preset == PrintPreset.NEWSPAPER || style.recipe.newspaper) {
+            TextButton({ model.shufflePaper() }) { Text(tr("Другой фрагмент", "Shuffle stories")) }
+            SettingSlider(tr("Размер шрифта, точки", "Font size, dots"), style.fontDots.toFloat(), 10f..36f, 25, ::saveStyle) {
+                style = style.copy(fontDots = it.toInt())
+            }
+            SettingSlider(tr("Отступ от силуэта, точки", "Silhouette gap, dots"), style.gapDots.toFloat(), 0f..24f, 23, ::saveStyle) {
+                style = style.copy(gapDots = it.toInt())
+            }
         }
-        SettingSlider(tr("Отступ от силуэта, точки", "Silhouette gap, dots"), style.gapDots.toFloat(), 0f..24f, 23, ::saveStyle) {
-            style = style.copy(gapDots = it.toInt())
+        if (preset == PrintPreset.ASCII) {
+            val dots = tr("точек", "dots")
+            Choice(tr("Размер символов", "Character size"), listOf(1, 2, 3), style.filter.asciiScale,
+                { "${5 * it} × ${7 * it} $dots" }) { value ->
+                style = style.copy(filter = style.filter.copy(asciiScale = value))
+                saveStyle()
+            }
+            val names = listOf(tr("Буквы, цифры и знаки", "Letters, digits and punctuation"),
+                tr("Буквы и цифры", "Letters and digits"), tr("Знаки", "Punctuation"))
+            Choice(tr("Набор символов", "Character set"), AsciiAlphabet.entries, style.filter.asciiAlphabet,
+                { names[it.ordinal] }) { value ->
+                style = style.copy(filter = style.filter.copy(asciiAlphabet = value))
+                saveStyle()
+            }
+            SettingSlider(tr("Выраженность контуров", "Contour strength"), style.filter.asciiContours,
+                0f..2f, 19, ::saveStyle) { value ->
+                style = style.copy(filter = style.filter.copy(asciiContours = value))
+            }
         }
-        TextButton({ model.update { it.copy(styles = it.styles - preset) } }) {
+        SettingSlider(tr("Яркость", "Brightness"), style.filter.brightness, -.5f.. .5f, 99, ::saveStyle) { value ->
+            style = style.copy(filter = style.filter.copy(brightness = value))
+        }
+        SettingSlider(tr("Контрастность", "Contrast"), style.filter.contrast, .5f..2f, 149, ::saveStyle) { value ->
+            style = style.copy(filter = style.filter.copy(contrast = value))
+        }
+        SettingSlider(tr("Гамма", "Gamma"), style.filter.gamma, .5f..2f, 149, ::saveStyle) { value ->
+            style = style.copy(filter = style.filter.copy(gamma = value))
+        }
+        if (style.filter.algorithm == DitherAlgorithm.THRESHOLD) {
+            SettingSlider(tr("Порог", "Threshold"), style.filter.threshold, 0f..255f, 254, ::saveStyle) { value ->
+                style = style.copy(filter = style.filter.copy(threshold = value))
+            }
+        }
+        Toggle(tr("Инверсия", "Invert image"), style.invert) { invert ->
+            style = style.copy(invert = invert)
+            saveStyle()
+        }
+        TextButton(onClick = { model.update { it.copy(styles = it.styles - preset) } }) {
             Text(tr("Сбросить параметры стиля", "Reset style"))
         }
-        TestPrint(config, model)
-        return
     }
-    if (preset == PrintPreset.ASCII) {
-        val dots = tr("точек", "dots")
-        Choice(tr("Размер символов", "Character size"), listOf(1, 2, 3), style.filter.asciiScale,
-            { "${5 * it} × ${7 * it} $dots" }) { value ->
-            style = style.copy(filter = style.filter.copy(asciiScale = value))
-            saveStyle()
-        }
-        val names = listOf(tr("Буквы, цифры и знаки", "Letters, digits and punctuation"),
-            tr("Буквы и цифры", "Letters and digits"), tr("Знаки", "Punctuation"))
-        Choice(tr("Набор символов", "Character set"), AsciiAlphabet.entries, style.filter.asciiAlphabet,
-            { names[it.ordinal] }) { value ->
-            style = style.copy(filter = style.filter.copy(asciiAlphabet = value))
-            saveStyle()
-        }
-        SettingSlider(tr("Выраженность контуров", "Contour strength"), style.filter.asciiContours,
-            0f..2f, 19, ::saveStyle) { value ->
-            style = style.copy(filter = style.filter.copy(asciiContours = value))
-        }
-    }
-    SettingSlider(tr("Яркость", "Brightness"), style.filter.brightness, -.5f.. .5f, 99, ::saveStyle) { value ->
-        style = style.copy(filter = style.filter.copy(brightness = value))
-    }
-    SettingSlider(tr("Контрастность", "Contrast"), style.filter.contrast, .5f..2f, 149, ::saveStyle) { value ->
-        style = style.copy(filter = style.filter.copy(contrast = value))
-    }
-    SettingSlider(tr("Гамма", "Gamma"), style.filter.gamma, .5f..2f, 149, ::saveStyle) { value ->
-        style = style.copy(filter = style.filter.copy(gamma = value))
-    }
-    if (style.filter.algorithm == DitherAlgorithm.THRESHOLD) {
-        SettingSlider(tr("Порог", "Threshold"), style.filter.threshold, 0f..255f, 254, ::saveStyle) { value ->
-            style = style.copy(filter = style.filter.copy(threshold = value))
-        }
-    }
-    Toggle(tr("Инверсия", "Invert image"), style.invert) { invert ->
-        style = style.copy(invert = invert)
-        saveStyle()
-    }
-    TextButton(onClick = { model.update { it.copy(styles = it.styles - preset) } }) {
-        Text(tr("Сбросить параметры стиля", "Reset style"))
-    }
-    TestPrint(config, model)
 }
 
 @Composable

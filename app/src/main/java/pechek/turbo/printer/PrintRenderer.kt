@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import pechek.turbo.R
+import pechek.turbo.imageprocessing.renderStyle
 import pechek.turbo.imageprocessing.ImageProcessor
 import pechek.turbo.imageprocessing.PrintPreset
 import pechek.turbo.imageprocessing.Raster
@@ -32,13 +33,7 @@ internal fun renderPrintPhoto(
     source: Raster, spec: PrintSpec, preset: PrintPreset, style: StyleSettings, check: () -> Unit,
 ): Raster {
     val scaled = ImageProcessor.cropResize(source, spec.printWidth, spec.printHeight, check)
-    val photo = ImageProcessor.renderPreset(ImageProcessor.grayscale(scaled, check), preset, style.filter, check)
-    if (style.invert) {
-        for (index in photo.pixels.indices) {
-            photo.pixels[index] = if (photo.pixels[index] == ImageProcessor.BLACK) ImageProcessor.WHITE else ImageProcessor.BLACK
-        }
-    }
-    return photo
+    return renderStyle(ImageProcessor.grayscale(scaled, check), preset, style, check)
 }
 
 class PrintRenderer(private val context: Context) {
@@ -64,8 +59,8 @@ class PrintRenderer(private val context: Context) {
             if (file == null) samplePhoto() else BitmapCodec.decode(file, applyExif = true)
         }
         return withContext(Dispatchers.Default) {
-            if (preset == PrintPreset.NEWSPAPER) {
-                newspaper.render(source, spec, style, seed, file == null) { ensureActive() }
+            if (preset == PrintPreset.NEWSPAPER || style.recipe.newspaper) {
+                newspaper.render(source, spec, style, seed, file == null, preset) { ensureActive() }
             } else renderPrintPhoto(source, spec, preset, style) { ensureActive() }
         }
     }

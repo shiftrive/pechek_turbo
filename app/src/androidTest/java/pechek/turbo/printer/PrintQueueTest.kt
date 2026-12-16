@@ -19,7 +19,8 @@ import org.junit.runner.RunWith
 import pechek.turbo.receipt.FortuneBank
 import pechek.turbo.receipt.ReceiptLayout
 import pechek.turbo.receipt.TicketLogo
-import pechek.turbo.settings.BoothSettings
+import pechek.turbo.settings.*
+import pechek.turbo.imageprocessing.PrintPreset
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
@@ -42,6 +43,15 @@ class PrintQueueTest {
             fortuneStyle = pechek.turbo.receipt.FortuneStyle(font = pechek.turbo.receipt.FortuneFont.MONTSERRAT,
                 bold = true, italic = true, frame = pechek.turbo.receipt.FortuneFrame.BOX)))
     )
+
+    @Test fun mixedReceiptMatchesFullPreviewOverTcp() {
+        val preset = PrintPreset.RETRO
+        val style = StyleSettings(preset.defaults, recipe = Recipe(
+            steps = listOf(Step(Effect.ECHO), Step(Effect.OUTLINE, 30)),
+            second = BoothSettings().inkLayer(PrintPreset.ASCII), blend = Blend.STRIPS))
+        checkTcpReceipt(BoothSettings(preset = preset, styles = mapOf(preset to style),
+            receipt = ReceiptLayout(enabled = true, logo = TicketLogo.ROKKOLI), useNewYear = true))
+    }
 
     private fun checkTcpReceipt(config: BoothSettings) = runBlocking {
         val root = File(context.cacheDir, "queue-test-${UUID.randomUUID()}").apply { mkdirs() }
@@ -69,6 +79,7 @@ class PrintQueueTest {
                 assertEquals(JobState.TRANSFERRED, state.state)
                 val received = capture.await()
                 assertEquals(chosen, state.fortune)
+                assertEquals(config.style, PrintJob.decode(state.encode()).style)
                 val expected = PackedRaster.from(renderer.render(null, profile, settings.camera.aspect, settings.preset, settings.style, settings.receipt, chosen))
                 val payload = mutableListOf<Byte>()
                 assertArrayEquals(byteArrayOf(27, 64), received.copyOf(2))
