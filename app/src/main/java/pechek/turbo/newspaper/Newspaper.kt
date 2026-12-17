@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import pechek.turbo.imageprocessing.renderStyle
 import pechek.turbo.imageprocessing.ImageProcessor
 import pechek.turbo.imageprocessing.PrintPreset
 import pechek.turbo.imageprocessing.Raster
@@ -24,7 +23,7 @@ internal class Newspaper(context: Context) {
     private var sampleHeads: List<Portrait>? = null
 
     @Synchronized
-    fun render(source: Raster, spec: PrintSpec, style: StyleSettings, seed: Int, sample: Boolean, preset: PrintPreset = PrintPreset.NEWSPAPER, check: () -> Unit): Raster {
+    fun render(source: Raster, spec: PrintSpec, style: StyleSettings, seed: Int, sample: Boolean, check: () -> Unit): Raster {
         check()
         val heads = sampleHeads?.takeIf { sample } ?: run {
             val ratio = spec.aspectWidth.toFloat() / spec.aspectHeight
@@ -36,7 +35,7 @@ internal class Newspaper(context: Context) {
             require(pageHeight(spec, faces.size) + spec.marginTop + spec.marginBottom <= MAX_TICKET_ROWS)
             portraits.extract(frame, faces, check).also { if (sample) sampleHeads = it }
         }
-        return layout(heads, spec, style, seed, preset, check)
+        return layout(heads, spec, style, seed, check)
     }
 }
 
@@ -63,7 +62,7 @@ private fun placement(i: Int, count: Int, width: Int, height: Int): Placement {
     }
 }
 
-internal fun layout(heads: List<Portrait>, spec: PrintSpec, style: StyleSettings, seed: Int, preset: PrintPreset = PrintPreset.NEWSPAPER, check: () -> Unit): Raster {
+internal fun layout(heads: List<Portrait>, spec: PrintSpec, style: StyleSettings, seed: Int, check: () -> Unit): Raster {
     val width = spec.printWidth
     val height = pageHeight(spec, heads.size)
     require(heads.isNotEmpty() && height <= MAX_TICKET_ROWS)
@@ -97,7 +96,7 @@ internal fun layout(heads: List<Portrait>, spec: PrintSpec, style: StyleSettings
         }
         // Dither each portrait exactly once at the head's final dot pitch.
         val gray = ImageProcessor.grayscale(Raster(size, size, rgb), check)
-        val dots = renderStyle(gray, preset, style, check)
+        val dots = ImageProcessor.renderPreset(gray, PrintPreset.NEWSPAPER, style.filter, check)
         for (y in 0 until size) for (x in 0 until size) {
             val index = (top + y) * width + left + x
             if (occupied[index]) ink[index] = dots.pixels[y * size + x]

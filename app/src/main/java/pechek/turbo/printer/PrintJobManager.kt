@@ -133,8 +133,8 @@ internal class PrintJobManager(
         val profile = settings.printer ?: throw PrinterException(PrinterIssue.NO_PRINTER)
         val job = PrintJob(UUID.randomUUID().toString(), System.currentTimeMillis(), JobState.WAITING,
             profile, settings.preset, settings.style, settings.camera.aspect, sample = source == null,
-            paperSeed = if (source == null) previewSeed else if (settings.preset == PrintPreset.NEWSPAPER || settings.style.recipe.newspaper)
-                pechek.turbo.newspaper.Stories.nextSeed(jobs.value.lastOrNull { it.preset == PrintPreset.NEWSPAPER || it.style.recipe.newspaper }?.paperSeed)
+            paperSeed = if (source == null) previewSeed else if (settings.preset == PrintPreset.NEWSPAPER)
+                pechek.turbo.newspaper.Stories.nextSeed(jobs.value.lastOrNull { it.preset == PrintPreset.NEWSPAPER }?.paperSeed)
                 else 0,
             receipt = settings.receipt)
         changes.withLock {

@@ -28,11 +28,6 @@ import pechek.turbo.TurboApplication
 import pechek.turbo.printer.PrinterCapabilities
 import pechek.turbo.printer.PrinterProfile
 import pechek.turbo.settings.PhotoAspect
-import pechek.turbo.settings.forVisitor
-import pechek.turbo.settings.Generator
-import pechek.turbo.settings.RotationMode
-import pechek.turbo.ui.BoothViewModel
-import androidx.lifecycle.ViewModelProvider
 import pechek.turbo.settings.AppTheme
 import pechek.turbo.settings.AppLanguage
 import java.net.InetAddress
@@ -114,38 +109,6 @@ class CameraFlowTest {
         } finally { app.settings.update { prior } }
     }
 
-    @Test fun generatesAndSavesCombinationFromSettings(): Unit = runBlocking {
-        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.CAMERA)
-        val prior = app.settings.settings.first()
-        try {
-            app.settings.update { pechek.turbo.settings.BoothSettings(language = AppLanguage.ENGLISH) }
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                waitFor("Take photo", clickable = true)
-                scenario.onActivity { activity -> swipeDown(3, activity) }
-                waitFor("Settings")
-                fun press(label: String) {
-                    var node = waitFor(label)
-                    while (!node.isClickable) node = requireNotNull(node.parent)
-                    assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                }
-                press("Generator")
-                press("Generate")
-                val generated = kotlinx.coroutines.withTimeout(30_000) {
-                    app.settings.settings.first { it.style.recipe.second != null }
-                }
-                assertTrue(generated.style.recipe.steps.size == 2)
-                waitFor("Effects · 2")
-                press("Save to 1")
-                val saved = kotlinx.coroutines.withTimeout(30_000) {
-                    app.settings.settings.first { it.activeSlot == 1 }
-                }
-                assertTrue(saved.slots[1]?.style == generated.style)
-                press("Effects · 2")
-                waitFor("Add effect")
-            }
-        } finally { app.settings.update { prior } }
-    }
-
     @Test fun opensReceiptBuilderAndDisplaysFullTicket(): Unit = runBlocking {
         instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.CAMERA)
         val prior = app.settings.settings.first()
@@ -199,8 +162,7 @@ class CameraFlowTest {
         automation.grantRuntimePermission(app.packageName, Manifest.permission.CAMERA)
         val prior = app.settings.settings.first()
         try {
-            app.settings.update { it.copy(language = AppLanguage.ENGLISH, camera = it.camera.copy(aspect = PhotoAspect.WIDE),
-                generator = Generator(mode = RotationMode.GENERATE)).saveSlot(12) }
+            app.settings.update { it.copy(language = AppLanguage.ENGLISH, camera = it.camera.copy(aspect = PhotoAspect.WIDE)).saveSlot(12) }
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 fun rotate(rotation: Int) {
                     // A sensor-driven activity ignores Android's user rotation lock.
@@ -222,19 +184,7 @@ class CameraFlowTest {
                     }
                     error("Rotation timed out")
                 }
-                fun currentStyle(): pechek.turbo.settings.StyleSettings {
-                    lateinit var current: pechek.turbo.settings.StyleSettings
-                    scenario.onActivity {
-                        val model = ViewModelProvider(it)[BoothViewModel::class.java]
-                        current = requireNotNull(model.settings.value).forVisitor(model.turn.value).style
-                    }
-                    return current
-                }
-                waitFor("Take photo", clickable = true)
-                val expected = currentStyle()
-                assertTrue(expected.recipe.second != null)
                 rotate(1)
-                assertTrue(currentStyle() == expected)
                 click("Take photo")
                 waitFor("Confirm and print", clickable = true)
                 val file = app.drafts.listFiles()!!.single()
@@ -243,11 +193,9 @@ class CameraFlowTest {
                     rotate(rotation)
                     waitFor("Confirm and print", clickable = true)
                     assertArrayEquals(bytes, file.readBytes())
-                    assertTrue(currentStyle() == expected)
                 }
                 click("Retake")
                 waitFor("Take photo", clickable = true)
-                assertTrue(currentStyle() == expected)
                 scenario.onActivity { activity -> swipeDown(3, activity) }
                 waitFor("Settings")
                 rotate(3)
