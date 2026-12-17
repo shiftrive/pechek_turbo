@@ -7,6 +7,7 @@ import pechek.turbo.settings.SLOT_COUNT
 import pechek.turbo.settings.StyleSlot
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -124,6 +125,8 @@ internal fun SettingsScreen(config: BoothSettings, model: BoothViewModel) {
         key(tab) {
             if (tab == SettingsTab.RECEIPT) {
                 ReceiptBuilder(config, model)
+            } else if (tab == SettingsTab.PROCESSING && config.preset == PrintPreset.POSTER) {
+                PosterPanel(config, model)
             } else Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -146,16 +149,53 @@ internal fun SettingsScreen(config: BoothSettings, model: BoothViewModel) {
 @Composable
 private fun ProcessingSettings(config: BoothSettings, model: BoothViewModel) {
     val preset = config.preset
-    var style by remember(preset, config.style) { mutableStateOf(config.style) }
+    val style = remember(preset, config.style) { mutableStateOf(config.style) }
+    ProcessingControls(config, model, style)
+}
+
+@Composable
+private fun PosterPanel(config: BoothSettings, model: BoothViewModel) {
+    val draft = remember(config.style, config.activeSlot) { mutableStateOf(config.style) }
+    val controls: @Composable (Boolean) -> Unit = { inlinePreview ->
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (inlinePreview) PrintPreview(config, model, draft.value, compact = true)
+            val issue by model.settingsIssue.collectAsStateWithLifecycle()
+            issue?.let { Text(it.label(), color = MaterialTheme.colorScheme.error) }
+            ProcessingControls(config, model, draft)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth > 530.dp && maxHeight < maxWidth) {
+            Row {
+                Column(Modifier.weight(.4f).verticalScroll(rememberScrollState())) {
+                    PrintPreview(config, model, draft.value, compact = true)
+                }
+                Box(Modifier.weight(.6f)) { controls(false) }
+            }
+        } else if (maxHeight > 350.dp) Column {
+            PrintPreview(config, model, draft.value, compact = true)
+            Box(Modifier.weight(1f)) { controls(false) }
+        } else controls(true)
+    }
+}
+
+@Composable
+private fun ProcessingControls(config: BoothSettings, model: BoothViewModel, draft: androidx.compose.runtime.MutableState<StyleSettings>) {
+    var style by draft
+    val preset = config.preset
     val styleLabels = PrintPreset.entries.map { it.localizedLabel() }
     Choice(tr("Стиль", "Style"), PrintPreset.entries, preset, { styleLabels[it.ordinal] }) { selected ->
         model.update { it.copy(preset = selected) }
     }
-    PrintPreview(config, model, style)
+    if (preset != PrintPreset.POSTER) PrintPreview(config, model, style)
 
     fun saveStyle() {
         val updated = style
         model.update { settings -> settings.copy(styles = settings.styles + (preset to updated)) }
+    }
+    if (preset == PrintPreset.POSTER) key(config.activeSlot) {
+        PosterOptions(style.poster, model, { style = style.copy(poster = it) }, ::saveStyle)
     }
     if (preset == PrintPreset.NEWSPAPER) {
         TextButton({ model.shufflePaper() }) { Text(tr("Другой фрагмент", "Shuffle stories")) }
@@ -204,7 +244,8 @@ private fun ProcessingSettings(config: BoothSettings, model: BoothViewModel) {
             style = style.copy(filter = style.filter.copy(threshold = value))
         }
     }
-    Toggle(tr("Инверсия", "Invert image"), style.invert) { invert ->
+    Toggle(if (preset == PrintPreset.POSTER) tr("Инверсия портрета", "Invert portrait")
+        else tr("Инверсия", "Invert image"), style.invert) { invert ->
         style = style.copy(invert = invert)
         saveStyle()
     }

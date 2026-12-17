@@ -236,6 +236,10 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
 
     private val mutablePaperSeed = MutableStateFlow(pechek.turbo.newspaper.Stories.nextSeed())
     val paperSeed = mutablePaperSeed.asStateFlow()
+    fun shufflePoster(poster: pechek.turbo.poster.PosterSettings) {
+        mutablePaperSeed.value = poster.nextSeed(paperSeed.value)
+    }
+
     fun shufflePaper() {
         mutablePaperSeed.value = pechek.turbo.newspaper.Stories.nextSeed(paperSeed.value)
     }

@@ -131,12 +131,22 @@ internal class PrintJobManager(
     suspend fun enqueue(source: File?, settings: BoothSettings, previewFortune: String? = null, previewSeed: Int = 0): String = withContext(Dispatchers.IO) {
         initialized.await()
         val profile = settings.printer ?: throw PrinterException(PrinterIssue.NO_PRINTER)
+        val seed = if (source == null) previewSeed else when (settings.preset) {
+            PrintPreset.NEWSPAPER -> pechek.turbo.newspaper.Stories.nextSeed(
+                jobs.value.lastOrNull { it.preset == PrintPreset.NEWSPAPER }?.paperSeed)
+            PrintPreset.POSTER -> settings.style.poster.nextSeed(
+                jobs.value.lastOrNull { !it.sample && it.preset == PrintPreset.POSTER }?.paperSeed)
+            else -> 0
+        }
+        // Keep only the selected headline in the journal. Retries reuse it and the same print texture.
+        val style = if (settings.preset == PrintPreset.POSTER) {
+            val poster = settings.style.poster
+            settings.style.copy(poster = poster.copy(source = pechek.turbo.poster.HeadlineSource.CUSTOM,
+                title = poster.headline(seed), lines = emptyList()))
+        } else settings.style
         val job = PrintJob(UUID.randomUUID().toString(), System.currentTimeMillis(), JobState.WAITING,
-            profile, settings.preset, settings.style, settings.camera.aspect, sample = source == null,
-            paperSeed = if (source == null) previewSeed else if (settings.preset == PrintPreset.NEWSPAPER)
-                pechek.turbo.newspaper.Stories.nextSeed(jobs.value.lastOrNull { it.preset == PrintPreset.NEWSPAPER }?.paperSeed)
-                else 0,
-            receipt = settings.receipt)
+            profile, settings.preset, style, settings.camera.aspect, sample = source == null,
+            paperSeed = seed, receipt = settings.receipt)
         changes.withLock {
             cleanupLocked()
             if (mutableJobs.value.count { !it.state.delivered } >= MAX_RETAINED) {

@@ -78,6 +78,95 @@ internal class Portraits(private val context: Context) {
         return faces.sortedBy { it.x }
     }
 
+    // Run the selfie model once for the group. Preserve the position of each person in the frame.
+    fun cutout(frame: Raster, faces: List<Face>, heads: Boolean, check: () -> Unit): BooleanArray {
+        require(faces.isNotEmpty())
+        val n = 256
+        val side = max(frame.width, frame.height).toFloat()
+        val left = (frame.width - side) / 2f
+        val top = (frame.height - side) / 2f
+        val pitch = side / n
+        val mask = BooleanArray(n * n)
+        val connected = BooleanArray(mask.size)
+        check()
+        try {
+            context.model("selfie").use { model ->
+                val logits = buffer(n * n * 6 * 4)
+                model.run(frame.sample(left, top, side, n), logits)
+                for (i in mask.indices) {
+                    var best = 0
+                    for (c in 1..5) if (logits.getFloat((6 * i + c) * 4) > logits.getFloat((6 * i + best) * 4)) best = c
+                    val x = left + (i % n + .5f) * pitch
+                    val y = top + (i / n + .5f) * pitch
+                    mask[i] = x >= 0 && x < frame.width && y >= 0 && y < frame.height &&
+                        (best == 1 || best == 3 || (!heads && best != 0))
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: RuntimeException) {
+            mask.fill(false)
+        } catch (_: java.io.IOException) {
+            mask.fill(false)
+        }
+        // Keep only components touching detected faces. Fill missed faces with an oval crop.
+        val queue = IntArray(mask.size)
+        for (face in faces) {
+            check()
+            val cx = (face.x - left) / pitch
+            val cy = (face.y - top) / pitch
+            val d = face.size / pitch
+            val r = max(1, (d * .26f).roundToInt())
+            var length = 0
+            fun visit(i: Int) {
+                if (i in mask.indices && mask[i] && !connected[i]) {
+                    connected[i] = true
+                    queue[length++] = i
+                }
+            }
+            var covered = false
+            for (y in max(0, cy.toInt() - r)..min(n - 1, cy.toInt() + r)) {
+                for (x in max(0, cx.toInt() - r)..min(n - 1, cx.toInt() + r)) {
+                    val i = y * n + x
+                    if (connected[i]) covered = true
+                    visit(i)
+                }
+            }
+            var j = 0
+            while (j < length) {
+                val i = queue[j++]
+                if (i % n != 0) visit(i - 1)
+                if (i % n != n - 1) visit(i + 1)
+                visit(i - n)
+                visit(i + n)
+            }
+            if (!covered && length < d * d * .36f) {
+                for (i in connected.indices) {
+                    val dx = (i % n - cx) / (.56f * d)
+                    val dy = (i / n - cy + .12f * d) / (.74f * d)
+                    if (dx * dx + dy * dy < 1f) connected[i] = true
+                }
+            }
+        }
+        val result = BooleanArray(frame.pixels.size)
+        for (y in 0 until frame.height) {
+            check()
+            val sy = ((y + .5f - top) / pitch - .5f).coerceIn(0f, n - 1f)
+            val row = sy.toInt() * n
+            val below = min(row + n, n * (n - 1))
+            for (x in 0 until frame.width) {
+                val sx = ((x + .5f - left) / pitch - .5f).coerceIn(0f, n - 1f)
+                val a = sx.toInt()
+                val b = min(a + 1, n - 1)
+                fun line(offset: Int) = (if (connected[offset + a]) 1f - (sx - a) else 0f) +
+                    (if (connected[offset + b]) sx - a else 0f)
+                val f = sy - sy.toInt()
+                result[y * frame.width + x] = line(row) * (1f - f) + line(below) * f >= .5f
+            }
+        }
+        return result
+    }
+
     fun extract(source: Raster, faces: List<Face>, check: () -> Unit): List<Portrait> {
         val segmenter = runCatching { context.model("selfie") }.getOrNull()
         return segmenter.use { model ->

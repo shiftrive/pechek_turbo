@@ -19,6 +19,7 @@ internal fun PrintPreset.localizedLabel(): String = if (LocalRussian.current) la
     PrintPreset.RASTER -> "Raster"
     PrintPreset.COARSE -> "Coarse"
     PrintPreset.NEWSPAPER -> "Newspaper"
+    PrintPreset.POSTER -> "Poster"
     PrintPreset.ASCII -> "ASCII"
     PrintPreset.GRAPHIC -> "Graphic"
 }

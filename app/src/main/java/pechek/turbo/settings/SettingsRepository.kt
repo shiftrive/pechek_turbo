@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import pechek.turbo.receipt.ReceiptLayout
 import pechek.turbo.receipt.FortuneBank
+import pechek.turbo.poster.PosterSettings
+import pechek.turbo.poster.readPoster
+import pechek.turbo.poster.toJson
 import org.json.JSONArray
 import org.json.JSONObject
 import pechek.turbo.imageprocessing.AsciiAlphabet
@@ -46,6 +49,7 @@ data class StyleSettings(
     val invert: Boolean = false,
     val fontDots: Int = 18,
     val gapDots: Int = 5,
+    val poster: PosterSettings = PosterSettings(),
 ) {
     fun toJson() = JSONObject().apply {
         put("brightness", filter.brightness.toDouble()); put("contrast", filter.contrast.toDouble())
@@ -55,6 +59,7 @@ data class StyleSettings(
             put("asciiContours", filter.asciiContours.toDouble())
             put("asciiAlphabet", filter.asciiAlphabet.name)
         }
+        if (poster != PosterSettings()) put("poster", poster.toJson())
         put("invert", invert)
         put("font", fontDots); put("gap", gapDots)
     }
@@ -73,6 +78,7 @@ data class StyleSettings(
                     threshold = optDouble("threshold", defaults.threshold.toDouble()).toFloat(),
                 ),
                 optBoolean("invert"), optInt("font", 18).coerceIn(10, 36), optInt("gap", 5).coerceIn(0, 24),
+                readPoster(optJSONObject("poster")),
             )
         }
     }

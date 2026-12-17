@@ -32,7 +32,10 @@ internal fun renderPrintPhoto(
     source: Raster, spec: PrintSpec, preset: PrintPreset, style: StyleSettings, check: () -> Unit,
 ): Raster {
     val scaled = ImageProcessor.cropResize(source, spec.printWidth, spec.printHeight, check)
-    val photo = ImageProcessor.renderPreset(ImageProcessor.grayscale(scaled, check), preset, style.filter, check)
+    val gray = ImageProcessor.grayscale(scaled, check)
+    val photo = if (preset == PrintPreset.POSTER) {
+        pechek.turbo.poster.posterScreen(ImageProcessor.correct(gray, style.filter, check), style.poster.pitch, check)
+    } else ImageProcessor.renderPreset(gray, preset, style.filter, check)
     if (style.invert) {
         for (index in photo.pixels.indices) {
             photo.pixels[index] = if (photo.pixels[index] == ImageProcessor.BLACK) ImageProcessor.WHITE else ImageProcessor.BLACK
@@ -64,12 +67,15 @@ class PrintRenderer(private val context: Context) {
             if (file == null) samplePhoto() else BitmapCodec.decode(file, applyExif = true)
         }
         return withContext(Dispatchers.Default) {
-            if (preset == PrintPreset.NEWSPAPER) {
+            if (preset == PrintPreset.POSTER) {
+                poster.render(source, spec, style, seed, file == null) { ensureActive() }
+            } else if (preset == PrintPreset.NEWSPAPER) {
                 newspaper.render(source, spec, style, seed, file == null) { ensureActive() }
             } else renderPrintPhoto(source, spec, preset, style) { ensureActive() }
         }
     }
 
+    private val poster = pechek.turbo.poster.Poster(context)
     private val newspaper = pechek.turbo.newspaper.Newspaper(context)
 
     private fun samplePhoto(): Raster {

@@ -13,6 +13,7 @@ class PrintPresetTest {
             ExpectedPreset(PrintPreset.RASTER, "raster", "Растр", 0.02f, 1.1f, 1f, DitherAlgorithm.BAYER),
             ExpectedPreset(PrintPreset.COARSE, "coarse", "Крупный", 0.03f, 1.15f, 1f, DitherAlgorithm.FLOYD_STEINBERG, 2),
             ExpectedPreset(PrintPreset.NEWSPAPER, "newspaper", "Газета", 0.02f, 1.12f, 1f, DitherAlgorithm.FLOYD_STEINBERG),
+            ExpectedPreset(PrintPreset.POSTER, "poster", "Афиша", 0.01f, 1.22f, 1f, DitherAlgorithm.FLOYD_STEINBERG),
             ExpectedPreset(PrintPreset.ASCII, "ascii", "ASCII", 0f, 1f, 1f, DitherAlgorithm.ASCII),
             ExpectedPreset(PrintPreset.GRAPHIC, "graphic", "Графика", 0f, 1f, 1f, DitherAlgorithm.THRESHOLD),
         )
