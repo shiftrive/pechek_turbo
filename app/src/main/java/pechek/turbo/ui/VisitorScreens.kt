@@ -122,7 +122,7 @@ internal fun ReviewScreen(page: BoothScreen.Review, settings: BoothSettings, mod
                     modifier = Modifier.background(Ink, RoundedCornerShape(3.dp)).padding(horizontal = 14.dp, vertical = 8.dp))
             }
             val actions: @Composable () -> Unit = {
-                VisitorButton(Symbol.RETAKE, tr("Переснять", "Retake"), primary = false, onClick = model::camera)
+                VisitorButton(Symbol.RETAKE, tr("Переснять", "Retake"), primary = false, onClick = model::retake)
                 if (message != PrinterIssue.NO_FACE) VisitorButton(
                     if (page.issue == null) Symbol.PRINT else Symbol.RETRY,
                     if (page.issue == null) tr("Подтвердить и печатать", "Confirm and print") else tr("Повторить отправку", "Retry sending"),

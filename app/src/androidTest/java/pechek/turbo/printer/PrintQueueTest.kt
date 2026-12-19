@@ -133,6 +133,40 @@ class PrintQueueTest {
         }
     }
 
+    @Test fun unreadableJournalIsRetainedAndRestoredWithoutSending() = runBlocking {
+        val root = File(context.cacheDir, "recovery-" + UUID.randomUUID())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val directory = File(root, "queue")
+            val damaged = File(directory, "damaged").apply { mkdirs() }
+            val partial = File(directory, "partial").apply { mkdirs() }
+            val jpeg = File(damaged, "source.jpg").apply { writeBytes(byteArrayOf(1, 2)) }
+            val journal = File(damaged, "job.json").apply { writeText("{") }
+            val queue = PrintJobManager(directory, PrinterManager(ConnectionFactory(context)), PrintRenderer(context),
+                Diagnostics(File(root, "test.log")), scope)
+            queue.resumePending()
+            assertEquals(2, queue.unreadableCount.value)
+            assertTrue(jpeg.isFile)
+            val preset = pechek.turbo.imageprocessing.PrintPreset.POSTER
+            val profile = PrinterProfile.sam4sDirect().copy(sideMm = 1, rightMm = 4)
+            val entry = PrintJob("damaged", System.currentTimeMillis(), JobState.WAITING, profile, preset,
+                pechek.turbo.settings.StyleSettings(preset.defaults), pechek.turbo.settings.PhotoAspect.SQUARE, false)
+            journal.writeText(entry.encode())
+            queue.cleanup()
+            assertEquals(1, queue.unreadableCount.value)
+            assertEquals(recoveredJob(entry), queue.jobs.value.single())
+            queue.eraseUnreadable()
+            assertFalse(partial.exists())
+            assertTrue(jpeg.exists())
+            assertTrue(queue.remove(entry.id))
+            assertFalse(damaged.exists())
+            assertEquals(0, queue.unreadableCount.value)
+        } finally {
+            scope.cancel()
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun interruptionAfterTransferStartedPersistsAndRequiresExplicitRetry() = runBlocking {
         val root = File(context.cacheDir, "queue-test-${UUID.randomUUID()}").apply { mkdirs() }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

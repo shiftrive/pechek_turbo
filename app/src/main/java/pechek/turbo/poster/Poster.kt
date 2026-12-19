@@ -9,30 +9,29 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import pechek.turbo.R
-import pechek.turbo.imageprocessing.ImageProcessor
 import pechek.turbo.imageprocessing.Raster
 import pechek.turbo.newspaper.Portraits
 import pechek.turbo.printer.PrinterException
 import pechek.turbo.printer.PrinterIssue
 import pechek.turbo.receiptrenderer.PrintSpec
 import pechek.turbo.settings.StyleSettings
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 internal class Poster(private val context: Context) {
     private val portraits = Portraits(context)
     // Only the built-in photo may be cached between slider edits.
+    private var sampleAspect: Pair<Int, Int>? = null
     private val examples = mutableMapOf<Boolean, Cutout>()
 
     @Synchronized
     fun render(source: Raster, spec: PrintSpec, style: StyleSettings, seed: Int, sample: Boolean, check: () -> Unit): Raster {
         check()
         val settings = style.poster
+        if (sample && sampleAspect != spec.aspectKey) {
+            examples.clear()
+            sampleAspect = spec.aspectKey
+        }
         val cutout = examples[settings.headsOnly]?.takeIf { sample } ?: run {
-            val ratio = spec.aspectWidth.toFloat() / spec.aspectHeight
-            val frame = if (sample) source else ImageProcessor.cropResize(source,
-                min(source.width, (source.height * ratio).roundToInt()).coerceAtLeast(1),
-                min(source.height, (source.width / ratio).roundToInt()).coerceAtLeast(1), check)
+            val frame = spec.cropPortrait(source, check)
             val faces = portraits.detect(frame, check)
             if (faces.isEmpty()) throw PrinterException(PrinterIssue.NO_FACE)
             val mask = portraits.cutout(frame, faces, settings.headsOnly, check)

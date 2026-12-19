@@ -23,7 +23,7 @@ internal fun PrinterProfile.printSpec(aspect: PhotoAspect) = PrintSpec(
     aspectWidth = aspect.width,
     aspectHeight = aspect.height,
     marginLeft = dots(sideMm),
-    marginRight = dots(sideMm),
+    marginRight = dots(rightMargin),
     marginTop = dots(topMm),
     marginBottom = dots(bottomMm),
 )

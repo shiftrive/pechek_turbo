@@ -46,7 +46,7 @@ internal data class CableEndpoint(val peer: CablePeer, val port: Int) {
 }
 
 internal fun cableTargets(known: List<Int>): List<Int> {
-    val networks = (known + listOf("192.168.0.1", "192.168.1.1", "192.168.123.1", "10.0.0.1").mapNotNull(::ipv4))
+    val networks = (known + listOf("192.168.0.1", "192.168.1.1", "192.168.48.1", "192.168.123.1", "10.0.0.1").mapNotNull(::ipv4))
         .map { it and -256 }.distinct().take(12)
     return (known + networks.flatMap { prefix -> (1..254).map { prefix or it } }).distinct()
 }
@@ -104,16 +104,11 @@ internal suspend fun discoverPeers(link: CableLink, known: List<Int>): Set<Cable
 }
 
 internal fun BoothSettings.withCableDiscovery(found: List<CableEndpoint>): BoothSettings {
-    var updated = this
-    for (endpoint in found) {
-        val resolved = endpoint.profile(profiles)
-        if (found.size == 1 || profiles.any { it.id == resolved.id }) {
-            updated = updated.saveProfile(resolved)
-        }
+    // A listening TCP port is only a candidate. Only an explicit selection may bind a MAC.
+    val updated = profiles.map { profile ->
+        if (profile.transport != Transport.DIRECT_ETHERNET || profile.peerMac.isBlank()) return@map profile
+        val match = found.singleOrNull { it.peer.mac == profile.peerMac } ?: return@map profile
+        profile.copy(address = match.address, port = match.port)
     }
-    val only = found.singleOrNull()
-    val selection = if (only != null && (printer == null || printer?.transport == Transport.DIRECT_ETHERNET)) {
-        only.profile(profiles).id
-    } else activeId
-    return updated.copy(activeId = selection)
+    return copy(profiles = updated)
 }

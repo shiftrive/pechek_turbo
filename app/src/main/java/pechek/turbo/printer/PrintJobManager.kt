@@ -46,12 +46,14 @@ data class PrintJob(
     val receipt: ReceiptLayout = ReceiptLayout(),
     val fortune: String? = null,
     val paperSeed: Int = 0,
+    val calibration: Boolean = false,
 ) {
     internal fun encode() = JSONObject().apply {
         put("id", id); put("created", createdAt); put("state", state.name); put("profile", profile.toJson())
         put("preset", preset.id); put("style", style.toJson()); put("aspect", aspect.name)
         put("receipt", receipt.json()); put("fortune", fortune)
         put("paperSeed", paperSeed)
+        put("calibration", calibration)
         put("sample", sample); put("issue", issue?.name)
     }.toString()
 
@@ -64,7 +66,7 @@ data class PrintJob(
                 StyleSettings.fromJson(getJSONObject("style"), preset),
                 PhotoAspect.valueOf(getString("aspect")), getBoolean("sample"),
                 optString("issue").takeIf { it.isNotEmpty() }?.let(PrinterIssue::valueOf),
-                ReceiptLayout.read(optJSONObject("receipt")), optString("fortune").takeIf(String::isNotEmpty), optInt("paperSeed"),
+                ReceiptLayout.read(optJSONObject("receipt")), optString("fortune").takeIf(String::isNotEmpty), optInt("paperSeed"), optBoolean("calibration"),
             )
         }
     }
@@ -72,8 +74,23 @@ data class PrintJob(
 
 internal fun recoveredJob(job: PrintJob): PrintJob = when (job.state) {
     JobState.SENDING -> job.copy(state = JobState.UNKNOWN, issue = PrinterIssue.UNKNOWN)
-    JobState.PREPARING, JobState.CONNECTING -> job.copy(state = JobState.WAITING)
+    // WAITING on disk may be a failed claim whose error could not be persisted.
+    JobState.WAITING, JobState.PREPARING, JobState.CONNECTING ->
+        job.copy(state = JobState.ERROR, issue = PrinterIssue.INTERRUPTED)
     else -> job
+}
+
+internal fun PrintJob.forRetry(profiles: List<PrinterProfile>): PrintJob {
+    val current = profiles.singleOrNull { it.id == profile.id }
+    val samePrinter = profile.transport == Transport.DIRECT_ETHERNET && profile.peerMac.isNotBlank() &&
+        current?.transport == Transport.DIRECT_ETHERNET && current.peerMac == profile.peerMac
+    val target = if (current != null && samePrinter) {
+        if (current.dotWidth != profile.dotWidth || current.dpi != profile.dpi || current.paperMm != profile.paperMm) {
+            throw PrinterException(PrinterIssue.INVALID_SETTINGS, "Stored raster does not match the printer profile")
+        }
+        profile.copy(address = current.address, port = current.port)
+    } else profile
+    return copy(profile = target, state = JobState.WAITING, issue = null)
 }
 
 internal class PrintJobManager(
@@ -85,6 +102,10 @@ internal class PrintJobManager(
 ) {
     private val changes = Mutex()
     private val runner = Mutex()
+    private val unreadable = linkedMapOf<File, Long>()
+    private val mutableUnreadableCount = MutableStateFlow(0)
+    val unreadableCount = mutableUnreadableCount.asStateFlow()
+    private var storageFault = false
     private val initialized = CompletableDeferred<Unit>()
     private val mutableJobs = MutableStateFlow<List<PrintJob>>(emptyList())
     val jobs = mutableJobs.asStateFlow()
@@ -96,24 +117,10 @@ internal class PrintJobManager(
                     if (!root.mkdirs()) throw IOException("Cannot create queue")
                     syncDirectory(requireNotNull(root.parentFile))
                 }
-                val restored = root.listFiles().orEmpty().filter(File::isDirectory).mapNotNull { directory ->
-                    try {
-                        val entry = PrintJob.decode(journal(directory).readText())
-                        require(entry.id == directory.name)
-                        val job = recoveredJob(entry)
-                        if (job != entry) {
-                            runCatching { save(job) }.onFailure { diagnostics.record("recover status", it) }
-                        }
-                        if (job.state.delivered) removeImage(directory)
-                        directory.listFiles().orEmpty().filter { it.name.endsWith(".part") }.forEach(File::delete)
-                        job
-                    } catch (error: Exception) {
-                        diagnostics.record("recover", error)
-                        directory.deleteRecursively()
-                        null
-                    }
+                val entries = root.listFiles() ?: throw IOException("Cannot list queue")
+                entries.filter(File::isDirectory).forEach { directory ->
+                    unreadable[directory] = directory.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
                 }
-                mutableJobs.value = restored.sortedBy { it.createdAt }
                 cleanupLocked()
                 initialized.complete(Unit)
             } catch (error: Exception) {
@@ -123,14 +130,60 @@ internal class PrintJobManager(
         }
     }
 
+    // A read failure is not proof of an abandoned job. Retry on maintenance and on owner request.
+    private fun recoverLocked() {
+        val now = System.currentTimeMillis()
+        val restored = mutableListOf<PrintJob>()
+        for ((directory, timestamp) in unreadable.toMap()) {
+            try {
+                val entry = PrintJob.decode(journal(directory).readText())
+                require(entry.id == directory.name)
+                val job = recoveredJob(entry)
+                if (job != entry) {
+                    runCatching { save(job) }.onFailure { diagnostics.record("recover status", it) }
+                }
+                if (job.state.delivered) removeImage(directory)
+                directory.listFiles().orEmpty().filter { it.name.endsWith(".part") }.forEach(File::delete)
+                restored += job
+                unreadable.remove(directory)
+            } catch (error: Exception) {
+                diagnostics.record("read queue", error)
+                if (now - timestamp >= RETENTION_MS && directory.deleteRecursively()) unreadable.remove(directory)
+            }
+        }
+        if (restored.isNotEmpty()) mutableJobs.value = (mutableJobs.value + restored).sortedBy { it.createdAt }
+        mutableUnreadableCount.value = unreadable.size
+    }
+
+    suspend fun eraseUnreadable() = withContext(Dispatchers.IO) {
+        initialized.await()
+        changes.withLock {
+            recoverLocked()
+            for (file in unreadable.keys.toList()) if (file.deleteRecursively()) unreadable.remove(file)
+            mutableUnreadableCount.value = unreadable.size
+            syncDirectory(root)
+            if (unreadable.isNotEmpty()) throw IOException("Failed to remove unreadable jobs")
+        }
+    }
+
+    private fun checkStorage() {
+        if (!storageFault) return
+        val probe = File(root, "queue.probe")
+        writeAtomic(probe) { it.write(1) }
+        if (!probe.delete()) throw IOException("Queue not writable")
+        storageFault = false
+    }
+
     suspend fun resumePending() {
         initialized.await()
         launchRunner()
     }
 
-    suspend fun enqueue(source: File?, settings: BoothSettings, previewFortune: String? = null, previewSeed: Int = 0): String = withContext(Dispatchers.IO) {
+    suspend fun enqueue(source: File?, settings: BoothSettings, previewFortune: String? = null, previewSeed: Int = 0, calibration: Boolean = false): String = withContext(Dispatchers.IO) {
         initialized.await()
-        val profile = settings.printer ?: throw PrinterException(PrinterIssue.NO_PRINTER)
+        require(!calibration || source == null)
+        val active = settings.printer ?: throw PrinterException(PrinterIssue.NO_PRINTER)
+        val profile = if (calibration) active.copy(copies = 1) else active
         val seed = if (source == null) previewSeed else when (settings.preset) {
             PrintPreset.NEWSPAPER -> pechek.turbo.newspaper.Stories.nextSeed(
                 jobs.value.lastOrNull { it.preset == PrintPreset.NEWSPAPER }?.paperSeed)
@@ -146,10 +199,11 @@ internal class PrintJobManager(
         } else settings.style
         val job = PrintJob(UUID.randomUUID().toString(), System.currentTimeMillis(), JobState.WAITING,
             profile, settings.preset, style, settings.camera.aspect, sample = source == null,
-            paperSeed = seed, receipt = settings.receipt)
+            paperSeed = seed, receipt = settings.receipt, calibration = calibration)
         changes.withLock {
-            cleanupLocked()
-            if (mutableJobs.value.count { !it.state.delivered } >= MAX_RETAINED) {
+            checkStorage()
+            cleanupLocked(recover = false)
+            if (mutableJobs.value.count { !it.state.delivered } + unreadable.size >= MAX_RETAINED) {
                 throw PrinterException(PrinterIssue.STORAGE, "Print queue full")
             }
             val directory = directory(job)
@@ -162,7 +216,7 @@ internal class PrintJobManager(
                         source.inputStream().use { it.copyTo(output) }
                     }
                 }
-                val fortune = if (!settings.receipt.enabled || !settings.receipt.showFortune) null
+                val fortune = if (calibration || !settings.receipt.enabled || !settings.receipt.showFortune) null
                     else if (job.sample) {
                         val bank = settings.activeFortunes
                         previewFortune?.takeIf { it in bank.lines } ?: bank.pick()
@@ -187,13 +241,14 @@ internal class PrintJobManager(
         return draw.text
     }
 
-    suspend fun retry(id: String, confirmedUnknown: Boolean): Boolean = withContext(Dispatchers.IO) {
+    suspend fun retry(id: String, confirmedUnknown: Boolean, profiles: List<PrinterProfile> = emptyList()): Boolean = withContext(Dispatchers.IO) {
         initialized.await()
         val queued = changes.withLock {
             val job = mutableJobs.value.find { it.id == id } ?: return@withLock false
             if (!job.state.retryable || (job.state == JobState.UNKNOWN && !confirmedUnknown)) return@withLock false
             if (expired(job)) return@withLock false
-            publish(job.copy(state = JobState.WAITING, issue = null))
+            checkStorage()
+            publish(job.forRetry(profiles))
             true
         }
         if (queued) launchRunner()
@@ -219,14 +274,20 @@ internal class PrintJobManager(
             runner.withLock {
                 while (true) {
                     val next = changes.withLock {
-                        cleanupLocked()
+                        cleanupLocked(recover = false)
                         val waiting = mutableJobs.value.firstOrNull { it.state == JobState.WAITING }
                         if (waiting != null) {
                             try {
                                 publish(waiting.copy(state = JobState.PREPARING))
                             } catch (error: IOException) {
                                 diagnostics.record("claim job", error)
-                                show(waiting.copy(state = JobState.ERROR, issue = PrinterIssue.STORAGE))
+                                storageFault = true
+                                // No newly accepted job may slip past a failed durable claim.
+                                // Release all waiters for explicit retry so no visitor waits forever.
+                                mutableJobs.value = mutableJobs.value.map {
+                                    if (it.state == JobState.WAITING) it.copy(state = JobState.ERROR, issue = PrinterIssue.STORAGE)
+                                    else it
+                                }
                                 return@withLock null
                             }
                         }
@@ -245,7 +306,9 @@ internal class PrintJobManager(
             val encoded = File(directory, "raster.bin")
             val raster = if (encoded.isFile) readRaster(encoded) else {
                 val input = sourceFile(directory).takeUnless { job.sample }
-                val packed = PackedRaster.from(renderer.render(input, job.profile, job.aspect, job.preset, job.style, job.receipt, job.fortune, job.paperSeed))
+                val image = if (job.calibration) calibrationTicket(job.profile) else
+                    renderer.render(input, job.profile, job.aspect, job.preset, job.style, job.receipt, job.fortune, job.paperSeed)
+                val packed = PackedRaster.from(image)
                 writeAtomic(encoded) { stream ->
                     DataOutputStream(stream).apply {
                         writeInt(packed.width)
@@ -295,6 +358,7 @@ internal class PrintJobManager(
                 publish(updated)
             } catch (storageError: IOException) {
                 // The last durable state still determines recovery after a process restart.
+                storageFault = true
                 diagnostics.record("save failure", storageError)
                 show(updated)
             }
@@ -336,7 +400,8 @@ internal class PrintJobManager(
         runCatching { syncDirectory(directory) }.onFailure { diagnostics.record("erase image", it) }
     }
 
-    private fun cleanupLocked() {
+    private fun cleanupLocked(recover: Boolean = true) {
+        if (recover && unreadable.isNotEmpty()) recoverLocked()
         val jobs = mutableJobs.value
         jobs.filter { (!it.state.active || it.state == JobState.WAITING) && expired(it) }.forEach(::delete)
         jobs.filter { it.state.delivered }.dropLast(16).forEach(::delete)

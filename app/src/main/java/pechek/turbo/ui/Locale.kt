@@ -54,5 +54,6 @@ internal fun PrinterIssue.label(): String = when (this) {
     PrinterIssue.STORAGE -> tr("Проверьте свободное место и очередь", "Check storage and print queue")
     PrinterIssue.OUT_OF_MEMORY -> tr("Недостаточно памяти. Попробуйте ещё раз", "Memory is low. Try again")
     PrinterIssue.INVALID_SETTINGS -> tr("Проверьте ширину, разрешение и поля принтера", "Check printer width, resolution and margins")
+    PrinterIssue.INTERRUPTED -> tr("Задание прервано. Проверьте перед повтором", "Job interrupted. Check before retrying")
     PrinterIssue.UNKNOWN -> tr("Проверьте, вышел ли снимок", "Check whether the photo printed")
 }

@@ -70,7 +70,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     BackHandler(enabled = screen != BoothScreen.Camera) {
-                        if (screen !is BoothScreen.Printing) model.camera()
+                        if (screen is BoothScreen.Review) model.retake()
+                        else if (screen !is BoothScreen.Printing) model.camera()
                     }
                 }
             }

@@ -20,20 +20,23 @@ import kotlin.math.*
 internal class Newspaper(context: Context) {
     private val portraits = Portraits(context)
     // Only the bundled owner preview can be reused across edits.
+    private var sampleAspect: Pair<Int, Int>? = null
     private var sampleHeads: List<Portrait>? = null
 
     @Synchronized
     fun render(source: Raster, spec: PrintSpec, style: StyleSettings, seed: Int, sample: Boolean, check: () -> Unit): Raster {
         check()
-        val heads = sampleHeads?.takeIf { sample } ?: run {
-            val ratio = spec.aspectWidth.toFloat() / spec.aspectHeight
-            val frame = if (sample) source else ImageProcessor.cropResize(source,
-                min(source.width, (source.height * ratio).roundToInt()),
-                min(source.height, (source.width / ratio).roundToInt()), check)
+        val heads = sampleHeads?.takeIf { sample && sampleAspect == spec.aspectKey } ?: run {
+            val frame = spec.cropPortrait(source, check)
             val faces = portraits.detect(frame, check)
             if (faces.isEmpty()) throw PrinterException(PrinterIssue.NO_FACE)
             require(pageHeight(spec, faces.size) + spec.marginTop + spec.marginBottom <= MAX_TICKET_ROWS)
-            portraits.extract(frame, faces, check).also { if (sample) sampleHeads = it }
+            portraits.extract(frame, faces, check).also {
+                if (sample) {
+                    sampleHeads = it
+                    sampleAspect = spec.aspectKey
+                }
+            }
         }
         return layout(heads, spec, style, seed, check)
     }

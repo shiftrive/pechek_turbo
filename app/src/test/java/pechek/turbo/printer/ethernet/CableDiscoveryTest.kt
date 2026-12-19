@@ -65,7 +65,8 @@ class CableDiscoveryTest {
         val endpoints = peers.map { CableEndpoint(it, 9100) }
         assertNull(BoothSettings().withCableDiscovery(endpoints).activeId)
         val one = BoothSettings().withCableDiscovery(endpoints.take(1))
-        assertEquals(endpoints.first().peer.mac, one.printer?.peerMac)
+        assertNull(one.printer)
+        assertTrue(one.profiles.isEmpty())
         val tcp = PrinterProfile(name = "Other", address = "192.168.1.10")
         assertEquals(tcp.id, BoothSettings().saveProfile(tcp).withCableDiscovery(endpoints.take(1)).activeId)
     }

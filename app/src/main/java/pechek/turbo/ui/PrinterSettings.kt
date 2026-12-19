@@ -62,7 +62,7 @@ import pechek.turbo.settings.BoothSettings
 
 private enum class Scan { CLASSIC, BLE, NETWORK }
 private enum class Template(val label: String) {
-    PAPER_58("58 мм"), PAPER_80("80 мм"), CUSTOM(""),
+    PAPER_58("58 мм"), PAPER_80("80 мм"), SAM4S("SAM4S ELLIX 50D · 80 / 512"), CUSTOM(""),
     AURA_8800("POSIFLEX Aura PP-8800"), AURA_8800E("POSIFLEX Aura PP-8800E"), AURA_9000("POSIFLEX Aura PP-9000"),
     EPSON("Epson TM-T88VII"), PT210("GOOJPRT PT-210"), SUNMI("SUNMI · 58 mm"),
 }
@@ -267,6 +267,10 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
         }
         wired.issue?.let { Text(it.label()) }
         if (wired.completed && wired.endpoints.isEmpty()) Text(tr("Порты печати не обнаружены", "No print ports found"))
+        if (wired.endpoints.isNotEmpty()) {
+            Text(tr("Выберите устройство для печати. Проверьте адрес и поддержку ESC/POS.",
+                "Select a printer after checking its address and ESC/POS support."))
+        }
         for (endpoint in wired.endpoints) {
             TextButton(onClick = { model.selectCable(endpoint) }) {
                 Text("${endpoint.address}:${endpoint.port} · ${endpoint.peer.mac}")
@@ -364,9 +368,10 @@ private fun ConnectionEditor(
             when {
                 old.transport == type -> old
                 type == Transport.SUNMI -> applyTemplate(old, Template.SUNMI)
-                type == Transport.DIRECT_ETHERNET -> PrinterProfile.sam4sDirect(old.id)
+                type == Transport.DIRECT_ETHERNET -> old.asDirectEthernet()
                 old.transport == Transport.SUNMI -> old.copy(transport = type, address = "", driver = "escpos")
-                old.transport == Transport.DIRECT_ETHERNET -> old.copy(transport = type, address = "", port = 9100)
+                old.transport == Transport.DIRECT_ETHERNET -> old.copy(transport = type, address = "", port = 9100, peerMac = "",
+                    capabilities = if (type == Transport.BLE) old.capabilities.copy(status = StatusProtocol.NONE) else old.capabilities)
                 else -> old.copy(transport = type, address = "",
                     capabilities = old.capabilities.copy(status = if (type == Transport.BLE) StatusProtocol.NONE else old.capabilities.status))
             }
@@ -407,6 +412,7 @@ private fun ConnectionEditor(
 private fun applyTemplate(profile: PrinterProfile, template: Template): PrinterProfile = when (template) {
     Template.PAPER_58 -> profile.copy(paperMm = 58, dotWidth = 384, dpi = 203, capabilities = PrinterCapabilities(), autoCut = false)
     Template.PAPER_80 -> profile.copy(paperMm = 80, dotWidth = 576, dpi = 203, capabilities = PrinterCapabilities(), autoCut = false)
+    Template.SAM4S -> PrinterProfile.sam4sDirect(profile.id)
     Template.CUSTOM -> profile
     Template.AURA_8800, Template.AURA_8800E, Template.AURA_9000 -> profile.copy(
         name = template.label, manufacturer = "POSIFLEX", model = template.label.removePrefix("POSIFLEX "),
@@ -442,16 +448,29 @@ internal fun PrintParameters(config: BoothSettings, model: BoothViewModel) {
     }
     key(profile.id) {
         Text(profile.name, style = MaterialTheme.typography.titleMedium)
+        if (profile.transport == Transport.DIRECT_ETHERNET || profile.manufacturer.equals("SAM4S", true)) {
+            OutlinedButton(onClick = { edit { it.copy(paperMm = 80, dotWidth = 512) } }) {
+                Text(tr("SAM4S · 80 мм, 512 точек", "SAM4S · 80 mm, 512 dots"))
+            }
+        }
         NumberInput(tr("Ширина бумаги, мм", "Paper width, mm"), profile.paperMm, 20..120) { value ->
             edit { it.copy(paperMm = value) }
         }
         NumberInput(tr("Печатаемая ширина, точки (кратно 8)", "Printable width, dots (multiple of 8)"),
             profile.dotWidth, 128..1024, { it % 8 == 0 }) { value -> edit { it.copy(dotWidth = value) } }
         NumberInput(tr("Разрешение, DPI", "Resolution, DPI"), profile.dpi, 100..600) { value -> edit { it.copy(dpi = value) } }
-        OutlinedButton({ edit { it.copy(sideMm = 0) } }, enabled = profile.sideMm != 0) {
+        OutlinedButton({ edit { it.copy(sideMm = 0, rightMm = null) } }, enabled = profile.sideMm != 0 || profile.rightMargin != 0) {
             Text(tr("Фото на всю ширину", "Full-width photo"))
         }
-        NumberInput(tr("Боковое поле, мм", "Side margins, mm"), profile.sideMm, 0..12) { value -> edit { it.copy(sideMm = value) } }
+        Toggle(tr("Одинаковые боковые поля", "Equal side margins"), profile.rightMm == null) { equal ->
+            edit { it.copy(rightMm = if (equal) null else it.sideMm) }
+        }
+        val leftLabel = if (profile.rightMm == null) tr("Боковое поле, мм", "Side margins, mm")
+            else tr("Поле слева, мм", "Left margin, mm")
+        NumberInput(leftLabel, profile.sideMm, 0..12) { value -> edit { it.copy(sideMm = value) } }
+        if (profile.rightMm != null) NumberInput(tr("Поле справа, мм", "Right margin, mm"), profile.rightMargin, 0..12) { value ->
+            edit { it.copy(rightMm = value) }
+        }
         NumberInput(tr("Верхнее поле, мм", "Top margin, mm"), profile.topMm, 0..20) { value -> edit { it.copy(topMm = value) } }
         NumberInput(tr("Нижнее поле, мм", "Bottom margin, mm"), profile.bottomMm, 0..20) { value -> edit { it.copy(bottomMm = value) } }
         NumberInput(tr("Протяжка, мм", "Extra feed, mm"), profile.feedMm, 0..30) { value -> edit { it.copy(feedMm = value) } }
@@ -494,6 +513,14 @@ internal fun PrintParameters(config: BoothSettings, model: BoothViewModel) {
                 }
             }
         }
+        val jobs by model.jobs.collectAsStateWithLifecycle()
+        OutlinedButton(onClick = { model.testPrint(config, null, calibration = true) },
+            enabled = jobs.none { it.sample && it.state.active }) {
+            Text(tr("Напечатать шкалу, мм", "Print ruler, mm"))
+        }
+        Text(tr("Верхняя шкала показывает ширину печати при выбранном DPI. Нижняя линия показывает границы фото.",
+            "The ruler shows printable width at the selected DPI. The lower line shows the photo edges."),
+            style = MaterialTheme.typography.bodySmall)
         TestPrint(config, model)
     }
 }

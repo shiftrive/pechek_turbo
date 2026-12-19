@@ -55,6 +55,7 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
     val screen = mutableScreen.asStateFlow()
     val settings = app.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val jobs = app.queue.jobs
+    val unreadableCount = app.queue.unreadableCount
     val logs = app.diagnostics.entries
     private val mutableProbe = MutableStateFlow<ProbeResult?>(null)
     val probe = mutableProbe.asStateFlow()
@@ -90,6 +91,7 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
             mutableCable.value = CableSearch()
         }
         if (adapter == null || scanJob?.isActive == true) return
+        if (mutableCable.value.running) mutableCable.value = mutableCable.value.copy(running = false)
         val profile = PrinterProfile.sam4sDirect()
         try {
             if (!app.connections.hasUsbPermission(profile)) {
@@ -127,7 +129,7 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun permitsGesture() = !capturePending && (screen.value is BoothScreen.Camera || screen.value is BoothScreen.Review)
+    fun permitsGesture() = !discarding && !capturePending && (screen.value is BoothScreen.Camera || screen.value is BoothScreen.Review)
 
     fun beginCapture(): File? {
         if (screen.value != BoothScreen.Camera || capturePending) return null
@@ -167,18 +169,44 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
         mutableScreen.value = BoothScreen.Camera
     }
 
+    private var discarding = false
+
+    fun retake() {
+        val page = screen.value as? BoothScreen.Review ?: return
+        if (discarding) return
+        val id = page.jobId ?: return camera()
+        expiration?.cancel()
+        discarding = true
+        // Explicit rejection removes both the review draft and the failed job.
+        // A timeout or the owner opening settings must still allow a manual retry.
+        app.scope.launch {
+            try {
+                guard("discard print", { if (screen.value == page) review(page.copy(issue = it)) }) {
+                    if (!app.queue.remove(id) && jobs.value.any { it.id == id }) {
+                        throw IOException("Could not erase rejected print")
+                    }
+                    if (screen.value == page) camera()
+                }
+            } finally {
+                discarding = false
+            }
+        }
+    }
+
     fun confirm(confirmedUnknown: Boolean = false) {
+        if (discarding) return
         val review = screen.value as? BoothScreen.Review ?: return
         val config = settings.value ?: return
         val existingId = review.jobId
         val previous = jobs.value.firstOrNull { it.id == existingId }
         if (previous?.state == JobState.UNKNOWN && !confirmedUnknown) return
         expiration?.cancel()
+        scanJob?.cancel()
         mutableScreen.value = BoothScreen.Printing(review.file, existingId)
         viewModelScope.launch {
             guard("enqueue/retry", { review(review.copy(issue = it)) }) {
                 val id = if (existingId == null) app.queue.enqueue(review.file, config) else {
-                    if (!app.queue.retry(existingId, confirmedUnknown)) throw PrinterException(PrinterIssue.STORAGE, "Job no longer retryable")
+                    if (!app.queue.retry(existingId, confirmedUnknown, config.profiles)) throw PrinterException(PrinterIssue.STORAGE, "Job no longer retryable")
                     existingId
                 }
                 var finished: PrintJob? = null
@@ -244,13 +272,14 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
         mutablePaperSeed.value = pechek.turbo.newspaper.Stories.nextSeed(paperSeed.value)
     }
 
-    fun testPrint(config: BoothSettings, previewFortune: String?) {
+    fun testPrint(config: BoothSettings, previewFortune: String?, calibration: Boolean = false) {
         if (jobs.value.any { it.sample && it.state.active } || testEnqueuing) return
         testEnqueuing = true
+        scanJob?.cancel()
         viewModelScope.launch {
             mutableSettingsIssue.value = null
             try {
-                guard("test print", { mutableSettingsIssue.value = it }) { app.queue.enqueue(null, config, previewFortune, paperSeed.value) }
+                guard("test print", { mutableSettingsIssue.value = it }) { app.queue.enqueue(null, config, previewFortune, paperSeed.value, calibration) }
             } finally {
                 testEnqueuing = false
             }
@@ -261,7 +290,7 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
     fun retry(job: PrintJob, confirmedUnknown: Boolean) {
         viewModelScope.launch {
             guard("retry job", { mutableSettingsIssue.value = it }) {
-                if (!app.queue.retry(job.id, confirmedUnknown)) throw PrinterException(PrinterIssue.STORAGE, "Job expired or already queued")
+                if (!app.queue.retry(job.id, confirmedUnknown, settings.value?.profiles.orEmpty())) throw PrinterException(PrinterIssue.STORAGE, "Job expired or already queued")
             }
         }
     }
@@ -272,6 +301,12 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
                 if (!app.queue.remove(job.id)) throw IOException("Could not delete job")
             }
         }
+    }
+
+    fun eraseUnreadable() {
+        viewModelScope.launch { guard("remove unreadable jobs", { mutableSettingsIssue.value = it }) {
+            app.queue.eraseUnreadable()
+        } }
     }
 
     fun cleanup() {

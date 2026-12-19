@@ -94,7 +94,11 @@ internal fun imageCommands(raster: PackedRaster, capabilities: PrinterCapabiliti
             val lines = minOf(24, raster.height - row)
             val command = EscPosPrinterCommands.initGSv0Command(stride, lines)
             raster.bytes.copyInto(command, 8, row * stride, (row + lines) * stride)
-            yield(EscPosPrinterCommands.convertGSv0ToEscAsterisk(command)[1])
+            // ESC * requires the complete 24-dot column format. Split writes, not the command.
+            val band = EscPosPrinterCommands.convertGSv0ToEscAsterisk(command)[1]
+            for (start in band.indices step capabilities.blockBytes) {
+                yield(band.copyOfRange(start, minOf(band.size, start + capabilities.blockBytes)))
+            }
         }
         yield(byteArrayOf(0x1b, 0x32))
     } else {

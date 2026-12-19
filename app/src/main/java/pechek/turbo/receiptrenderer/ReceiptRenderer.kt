@@ -2,6 +2,7 @@ package pechek.turbo.receiptrenderer
 
 import pechek.turbo.imageprocessing.ImageProcessor
 import pechek.turbo.imageprocessing.Raster
+import kotlin.math.roundToInt
 
 data class PrintSpec(
     val printWidth: Int = 384,
@@ -18,6 +19,15 @@ data class PrintSpec(
         require((printWidth + marginLeft + marginRight).toLong() *
             (printHeight + marginTop + marginBottom) <= 4_000_000)
     }
+    val aspectKey get() = aspectWidth to aspectHeight
+
+    fun cropPortrait(source: Raster, check: () -> Unit): Raster {
+        val ratio = aspectWidth.toFloat() / aspectHeight
+        val w = minOf(source.width, (source.height * ratio).roundToInt()).coerceAtLeast(1)
+        val h = minOf(source.height, (source.width / ratio).roundToInt()).coerceAtLeast(1)
+        return if (w == source.width && h == source.height) source else ImageProcessor.cropResize(source, w, h, check)
+    }
+
     val printHeight: Int get() = printWidth * aspectHeight / aspectWidth
 }
 

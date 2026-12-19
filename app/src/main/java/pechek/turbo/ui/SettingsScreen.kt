@@ -388,12 +388,27 @@ private fun SystemOptions(config: BoothSettings, model: BoothViewModel) {
     Text(tr("Очередь печати", "Print queue"), style = MaterialTheme.typography.titleMedium)
     Text(tr("Неудачные задания хранятся 24 часа.", "Failed jobs are kept for 24 hours."),
         style = MaterialTheme.typography.bodySmall)
+    val unreadable by model.unreadableCount.collectAsStateWithLifecycle()
+    var confirmErase by remember { mutableStateOf(false) }
+    if (unreadable > 0) {
+        Text(tr("Не удалось прочитать заданий — $unreadable. Печать приостановлена для этих заданий.",
+            "Unreadable jobs — $unreadable. These jobs are on hold."))
+        TextButton(onClick = model::cleanup) { Text(tr("Прочитать снова", "Read again")) }
+        TextButton(onClick = { confirmErase = true }) { Text(tr("Удалить нечитаемые", "Delete unreadable jobs")) }
+        if (confirmErase) ConfirmDialog(tr("Удалить нечитаемые задания?", "Delete unreadable jobs?"),
+            tr("Их снимки будут удалены.", "Their photos will be deleted."), tr("Удалить", "Delete"),
+            { confirmErase = false }) {
+            confirmErase = false
+            model.eraseUnreadable()
+        }
+    }
     val retained = jobs.filter { !it.state.delivered }
-    if (retained.isEmpty()) Text(tr("Нет незавершённых заданий", "No unfinished jobs"))
+    if (retained.isEmpty() && unreadable == 0) Text(tr("Нет незавершённых заданий", "No unfinished jobs"))
     for (task in retained.asReversed()) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(task.createdAt)) +
                 " · ${task.profile.name}", style = MaterialTheme.typography.titleSmall)
+            if (task.calibration) Text(tr("Калибровочный чек", "Calibration ticket"))
             Text(task.state.label() + (task.issue?.let { " · " + it.label() } ?: ""))
             if (task.state.retryable) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
