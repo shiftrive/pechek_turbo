@@ -55,8 +55,12 @@ data class PrinterProfile(
     val speedLevel: Int = 0,
     val peerMac: String = "",
     val capabilities: PrinterCapabilities = PrinterCapabilities(),
+    val confirmedSample: String = "",
     val rightMm: Int? = null, // absent in legacy profiles, follows the left margin
 ) {
+    fun samePrintSetup(other: PrinterProfile) =
+        copy(confirmedSample = "", copies = 1) == other.copy(confirmedSample = "", copies = 1)
+
     fun dots(mm: Int): Int = (mm * dpi / 25.4 + 0.5).toInt()
     val rightMargin get() = rightMm ?: sideMm
     val imageWidth get() = dotWidth - dots(sideMm) - dots(rightMargin)
@@ -93,6 +97,7 @@ data class PrinterProfile(
     fun toJson() = JSONObject().apply {
         put("id", id); put("name", name); put("manufacturer", manufacturer); put("model", model)
         put("peerMac", peerMac); put("transport", transport.name); put("address", address); put("port", port); put("driver", driver)
+        put("confirmedSample", confirmedSample)
         put("paper", paperMm); put("width", dotWidth); put("dpi", dpi)
         put("rightMm", rightMm); put("side", sideMm); put("top", topMm); put("bottom", bottomMm); put("feed", feedMm)
         put("copies", copies); put("cut", autoCut); put("baud", baudRate)
@@ -109,6 +114,7 @@ data class PrinterProfile(
                 manufacturer = optString("manufacturer"), model = optString("model"),
                 peerMac = optString("peerMac"), transport = Transport.valueOf(getString("transport")), address = getString("address"),
                 port = optInt("port", 9100), driver = optString("driver", "escpos"),
+                confirmedSample = optString("confirmedSample"),
                 paperMm = optInt("paper", 58), dotWidth = optInt("width", 384), dpi = optInt("dpi", 203),
                 rightMm = if (has("rightMm")) getInt("rightMm") else null,
                 sideMm = optInt("side", 0), topMm = optInt("top", 3), bottomMm = optInt("bottom", 5),

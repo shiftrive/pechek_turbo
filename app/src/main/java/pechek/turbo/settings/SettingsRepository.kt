@@ -118,7 +118,13 @@ data class BoothSettings(
 
     fun saveProfile(profile: PrinterProfile): BoothSettings {
         profile.validate()
-        val updated = profiles.map { if (it.id == profile.id) profile else it }
+        val updated = profiles.map {
+            when {
+                it.id != profile.id -> it
+                it.samePrintSetup(profile) -> profile
+                else -> profile.copy(confirmedSample = "")
+            }
+        }
         return copy(
             profiles = if (updated.any { it.id == profile.id }) updated else updated + profile,
             activeId = activeId ?: profile.id,

@@ -333,8 +333,8 @@ private fun DrawScope.drawPreview(image: ImageBitmap) {
 @Composable
 internal fun TestPrint(config: BoothSettings, model: BoothViewModel, fortune: String? = config.activeFortunes.lines.firstOrNull()) {
     val jobs by model.jobs.collectAsStateWithLifecycle()
-    val last = jobs.lastOrNull { it.sample }
-    Button(onClick = { model.testPrint(config, fortune) }, enabled = config.printer != null && last?.state?.active != true) {
+    val last = jobs.lastOrNull { it.sample && config.printer?.samePrintSetup(it.profile) == true }
+    Button(onClick = { model.testPrint(config, fortune) }, enabled = config.printer != null && jobs.none { it.sample && it.state.active }) {
         Text(tr("Тестовая печать", "Test print"))
     }
     last?.let { task ->

@@ -72,6 +72,11 @@ class ConnectionFactory(private val context: Context) {
         return DirectEthernetConnection.discover(manager, device, saved)
     }
 
+    suspend fun ensureUsbAccess(profile: PrinterProfile) {
+        val (_, device) = usbDevice(profile, forPermission = true)
+        context.awaitUsbAccess(device)
+    }
+
     fun requestUsbPermission(profile: PrinterProfile) {
         val (manager, device) = usbDevice(profile, forPermission = true)
         if (manager.hasPermission(device)) return
@@ -149,14 +154,16 @@ class ConnectionFactory(private val context: Context) {
             return manager to adapter
         }
         val candidates = manager.deviceList.values.filter { it.usbId().equals(profile.address.substringBefore('/'), ignoreCase = true) }
+        if (forPermission && candidates.size == 1 && !manager.hasPermission(candidates.single())) {
+            return manager to candidates.single()
+        }
         val device = if ('/' in profile.address) {
             candidates.firstOrNull { it.usbAddress(manager).equals(profile.address, ignoreCase = false) }
-                ?: candidates.singleOrNull()?.takeIf { forPermission && !manager.hasPermission(it) }
         } else candidates.singleOrNull()
         return manager to (device ?: throw PrinterException(PrinterIssue.USB_MISSING, "USB match absent or ambiguous"))
     }
 
-    private fun openUsb(profile: PrinterProfile): PrinterConnection {
+    internal fun openUsb(profile: PrinterProfile, shtrih: Boolean = false): PrinterConnection {
         val (manager, device) = usbDevice(profile)
         if (!manager.hasPermission(device)) throw PrinterException(PrinterIssue.PERMISSION, "USB Host permission")
         return if (profile.transport == Transport.USB) {
@@ -170,7 +177,15 @@ class ConnectionFactory(private val context: Context) {
                 connection.close()
                 throw PrinterException(PrinterIssue.CONNECTION, "USB interface is busy")
             }
-            object : PrinterConnection {
+            object : UsbPrinterConnection {
+                override fun identity(): UsbPrinterIdentity? {
+                    // USB Printer Class GET_DEVICE_ID returns an IEEE 1284 string. No print data.
+                    val data = ByteArray(1024)
+                    val index = (intf.id shl 8) or intf.alternateSetting
+                    val count = connection.controlTransfer(0xa1, 0, 0, index, data, data.size, 1200)
+                    return parsePrinterId(data, count)
+                }
+
                 override suspend fun write(bytes: ByteArray) {
                     var offset = 0
                     while (offset < bytes.size) {
@@ -201,6 +216,10 @@ class ConnectionFactory(private val context: Context) {
             try {
                 port.open(connection)
                 port.setParameters(profile.baudRate, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+                if (shtrih && driver is com.hoho.android.usbserial.driver.CdcAcmSerialDriver) {
+                    port.dtr = true
+                    port.rts = true
+                }
             } catch (error: Exception) {
                 runCatching { port.close() }
                 connection.close()
@@ -208,11 +227,8 @@ class ConnectionFactory(private val context: Context) {
             }
             object : PrinterConnection {
                 override suspend fun write(bytes: ByteArray) = port.write(bytes, 3000)
-                override suspend fun readStatus(): Int {
-                    val response = ByteArray(1)
-                    if (port.read(response, 2000) != 1) throw PrinterException(PrinterIssue.UNREACHABLE, "USB serial status timeout")
-                    return response[0].toInt() and 0xff
-                }
+                private val input = SerialInput { port.read(it, 2000) }
+                override suspend fun readStatus() = input.next()
                 override fun close() = port.close()
             }
         }

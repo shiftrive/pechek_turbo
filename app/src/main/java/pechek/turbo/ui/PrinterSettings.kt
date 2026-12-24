@@ -1,12 +1,8 @@
 package pechek.turbo.ui
 
 import android.Manifest
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.hardware.usb.UsbManager
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,7 +23,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -50,34 +45,30 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import pechek.turbo.printer.Cutter
 import pechek.turbo.printer.PrinterCandidate
-import pechek.turbo.printer.PrinterCapabilities
 import pechek.turbo.printer.PrinterException
 import pechek.turbo.printer.PrinterIssue
 import pechek.turbo.printer.PrinterProfile
 import pechek.turbo.printer.RasterMode
 import pechek.turbo.printer.StatusProtocol
-import java.util.Locale
+import pechek.turbo.printer.Template
+import pechek.turbo.printer.applyTemplate
 import pechek.turbo.printer.Transport
 import pechek.turbo.settings.BoothSettings
 
 private enum class Scan { CLASSIC, BLE, NETWORK }
-private enum class Template(val label: String) {
-    PAPER_58("58 мм"), PAPER_80("80 мм"), SAM4S("SAM4S ELLIX 50D · 80 / 512"), CUSTOM(""),
-    AURA_8800("POSIFLEX Aura PP-8800"), AURA_8800E("POSIFLEX Aura PP-8800E"), AURA_9000("POSIFLEX Aura PP-9000"),
-    EPSON("Epson TM-T88VII"), PT210("GOOJPRT PT-210"), SUNMI("SUNMI · 58 mm"),
-}
-
 @Composable
 internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val wired by model.cable.collectAsStateWithLifecycle()
     val probe by model.probe.collectAsStateWithLifecycle()
-    var candidates by remember { mutableStateOf(model.app.discovery.usbDevices()) }
+    val usb = rememberUsbScan(model)
+    var candidates by remember { mutableStateOf(emptyList<PrinterCandidate>()) }
     var search by remember { mutableStateOf<Scan?>(null) }
     var scanTask by remember { mutableStateOf<Job?>(null) }
     var issue by remember { mutableStateOf<PrinterIssue?>(null) }
     var onGranted by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var usbIssue by remember(usb.inventory) { mutableStateOf<PrinterIssue?>(null) }
     var awaitingUsb by remember { mutableStateOf<PrinterProfile?>(null) }
     var editor by remember { mutableStateOf<PrinterProfile?>(null) }
     var deleting by remember { mutableStateOf<PrinterProfile?>(null) }
@@ -130,57 +121,37 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
         }
     }
 
-    DisposableEffect(context) {
-        val permissionAction = "${context.packageName}.USB_PERMISSION"
-        val permissionReceiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                val target = awaitingUsb ?: return
-                awaitingUsb = null
-                if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) &&
-                    runCatching { model.app.connections.hasUsbPermission(target) }.getOrDefault(false)) {
-                    candidates = candidates.filterNot { it.transport.usesUsb } +
-                        model.app.discovery.usbDevices()
-                    model.probe(target)
-                } else issue = PrinterIssue.PERMISSION
-            }
-        }
-        val usbReceiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                candidates = candidates.filterNot { it.transport.usesUsb } +
-                    model.app.discovery.usbDevices()
-            }
-        }
-        ContextCompat.registerReceiver(context, permissionReceiver, IntentFilter(permissionAction), ContextCompat.RECEIVER_NOT_EXPORTED)
-        ContextCompat.registerReceiver(context, usbReceiver, IntentFilter().apply {
-            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
-            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-        }, ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose {
-            context.unregisterReceiver(permissionReceiver)
-            context.unregisterReceiver(usbReceiver)
-        }
-    }
-
     fun connect(profile: PrinterProfile) {
         if (awaitingUsb != null) return
         issue = null
+        usbIssue = null
         when (profile.transport) {
             Transport.USB, Transport.USB_SERIAL, Transport.DIRECT_ETHERNET -> {
-                try {
-                    if (model.app.connections.hasUsbPermission(profile)) model.probe(profile)
-                    else {
-                        awaitingUsb = profile
-                        model.app.connections.requestUsbPermission(profile)
+                awaitingUsb = profile
+                scope.launch {
+                    try {
+                        model.app.connections.ensureUsbAccess(profile)
+                        model.probe(profile)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        model.report("USB permission", error)
+                        usbIssue = (error as? PrinterException)?.issue ?: PrinterIssue.PERMISSION
+                    } finally {
+                        awaitingUsb = null
+                        usb.start()
                     }
-                } catch (error: Exception) {
-                    awaitingUsb = null
-                    model.report("USB permission", error)
-                    issue = (error as? PrinterException)?.issue ?: PrinterIssue.PERMISSION
                 }
             }
             Transport.SPP, Transport.BLE -> requestBluetooth(false) { model.probe(profile) }
             Transport.TCP, Transport.SUNMI -> model.probe(profile)
         }
+    }
+
+    fun editCandidate(item: PrinterCandidate) {
+        val profile = PrinterProfile(name = item.name, transport = item.transport, address = item.address, port = item.port)
+        val template = Template.suggest(item.name)
+        editor = applyTemplate(profile, template)
     }
 
     val editing = editor
@@ -210,8 +181,27 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
         }
     }
     config.printer?.let { active ->
-        val result = probe?.takeIf { it.profileId == active.id }
-        if (result != null) Text(
+        val result = probe?.takeIf { it.profile.samePrintSetup(active) }
+        val localUsb = active.transport == Transport.USB || active.transport == Transport.USB_SERIAL
+        val usbMatches = usb.inventory?.devices?.filter {
+            if ('/' in active.address && it.allowed) it.address == active.address
+            else it.address.substringBefore('/').equals(active.address.substringBefore('/'), ignoreCase = true)
+        }
+        val language = if (active.transport == Transport.SUNMI) "SUNMI SDK" else "ESC/POS · " + active.capabilities.raster.label
+        Text("$language · ${active.paperMm} " + tr("мм", "mm") + " · ${active.dotWidth} " + tr("точек", "dots") + " · ${active.dpi} dpi")
+        val status = if (active.capabilities.status == StatusProtocol.NONE) tr("без опроса", "disabled") else active.capabilities.status.name
+        val cut = if (active.autoCut) tr("включена", "enabled") else tr("выключена", "disabled")
+        if (active.transport != Transport.SUNMI) Text(tr("Запрос статуса — $status · Обрезка — $cut",
+            "Status polling — $status · Cutting — $cut"), style = MaterialTheme.typography.bodySmall)
+        if (awaitingUsb != null) Text(tr("Ожидание разрешения USB…", "Waiting for USB permission…"))
+        else if (active.transport.usesUsb && usbIssue != null) Text(usbIssue!!.label(), color = MaterialTheme.colorScheme.error)
+        else if (localUsb && usb.failed) Text(tr("Не удалось проверить USB.", "Could not check USB."))
+        else if (localUsb && usbMatches != null && usbMatches.size > 1 && '/' !in active.address) {
+            Text(tr("Несколько устройств с этим VID:PID. Уточните серийный номер.", "Multiple devices with this VID:PID. Specify a serial number."))
+        }
+        else if (localUsb && usbMatches != null && usbMatches.isEmpty()) Text(tr("USB-устройство сейчас не видно", "USB device not visible"))
+        else if (localUsb && usbMatches?.singleOrNull()?.allowed == false) Text(tr("Нужен доступ USB. Нажмите «Подключиться».", "USB permission required. Tap Connect."))
+        else if (result != null) Text(
             when {
                 result.running -> tr("Проверка соединения…", "Checking connection…")
                 result.issue != null -> result.issue.label()
@@ -219,6 +209,7 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
                 active.transport == Transport.DIRECT_ETHERNET -> tr("Устройство ответило по TCP", "Device accepted the TCP connection")
                 active.transport == Transport.SUNMI || active.capabilities.status != StatusProtocol.NONE -> tr("Принтер ответил", "Printer responded")
                 active.transport == Transport.BLE -> tr("Характеристика печати найдена", "Print characteristic found")
+                active.transport.usesUsb -> tr("Порт открыт. Поддержка ESC/POS не проверена.", "Port opened. ESC/POS unverified.")
                 else -> tr("Соединение проверено", "Connection checked")
             }, style = MaterialTheme.typography.bodySmall,
         )
@@ -233,6 +224,7 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
         ) {
             OutlinedButton(onClick = { model.probe(active, testLine = true) }) { Text(tr("Проверить строкой", "Send test line")) }
         }
+        PrintCompatibility(config, model)
         TestPrint(config, model)
         HorizontalDivider()
     }
@@ -247,19 +239,17 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { startScan(Scan.NETWORK) }) { Text(tr("Локальная сеть", "Local network")) }
-            OutlinedButton(onClick = {
-                candidates = candidates.filterNot { it.transport.usesUsb } +
-                    model.app.discovery.usbDevices()
-            }) { Text("USB") }
+            UsbButton(usb)
         }
     }
+    UsbResults(usb, model, ::editCandidate)
     issue?.let { Text(it.label(), color = MaterialTheme.colorScheme.error) }
     if (issue == PrinterIssue.BLUETOOTH_OFF || candidates.any { it.transport == Transport.SPP && !it.paired }) {
         TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) {
             Text(tr("Настройки Bluetooth Android", "Android Bluetooth settings"))
         }
     }
-    if (wired.running || wired.completed || wired.issue != null || candidates.any { it.transport == Transport.DIRECT_ETHERNET }) {
+    if (wired.running || wired.completed || wired.issue != null || usb.inventory?.devices?.any { it.cable } == true) {
         Text("UGREEN CM475 · AX88179A", style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = { model.pollCable(force = true) }, enabled = !wired.running) {
             Text(if (wired.running) tr("Идёт поиск по кабелю…", "Searching the cable…")
@@ -291,17 +281,7 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
                 else -> transportNames[item.transport.ordinal]
             }
             TextButton(onClick = {
-                val profile = PrinterProfile(name = item.name, transport = item.transport, address = item.address, port = item.port)
-                val name = item.name.uppercase(Locale.ROOT)
-                val template = when {
-                    "PP-8800E" in name -> Template.AURA_8800E
-                    "PP-8800" in name -> Template.AURA_8800
-                    "PP-9000" in name -> Template.AURA_9000
-                    "TM-T88VII" in name -> Template.EPSON
-                    "PT-210" in name -> Template.PT210
-                    else -> Template.CUSTOM
-                }
-                editor = applyTemplate(profile, template)
+                editCandidate(item)
             }) {
                 Column {
                     Text(item.name)
@@ -331,7 +311,7 @@ private fun ConnectionEditor(
     onChange: (PrinterProfile) -> Unit,
 ) {
     var profile by remember { mutableStateOf(initial) }
-    var template by remember { mutableStateOf(Template.CUSTOM) }
+    var template by remember { mutableStateOf(Template.suggest(initial.model)) }
     val transportNames = transportLabels()
     val valid = runCatching { profile.validate() }.isSuccess
     fun edit(change: (PrinterProfile) -> PrinterProfile) {
@@ -342,20 +322,20 @@ private fun ConnectionEditor(
     TextButton(onClick = onCancel) { Text(tr("К списку принтеров", "Back to printers")) }
     Text(if (existing) tr("Профиль принтера", "Printer profile") else tr("Новый принтер", "New printer"),
         style = MaterialTheme.typography.titleLarge)
-    if (!existing) {
-        val custom = tr("Пользовательский", "Custom")
-        val unit = tr("мм", "mm")
-        Choice(tr("Шаблон", "Template"), Template.entries, template,
-            { if (it == Template.CUSTOM) custom else it.label.replace("мм", unit) }) { selected ->
-            template = selected
-            edit { current ->
-                val base = if (current.transport == Transport.SUNMI && selected != Template.SUNMI) {
-                    current.copy(transport = Transport.TCP, address = "", driver = "escpos")
-                } else current
-                applyTemplate(base, selected)
-            }
-        }
+    val custom = tr("Пользовательский", "Custom")
+    val unit = tr("мм", "mm")
+    val only = tr("только режим ESC/POS", "ESC/POS mode only")
+    val options = Template.entries.filter { it != Template.SUNMI || profile.transport == Transport.SUNMI || profile.address.isBlank() }
+    Choice(tr("Шаблон печати", "Print preset"), options, template,
+        { if (it == Template.CUSTOM) custom else it.title + " · ${it.paper} $unit / ${it.dots}" +
+            (if (it.checkEmulation) " · $only" else "") }) { selected ->
+        template = selected
+        edit { current -> if (selected == Template.CUSTOM) current else applyTemplate(current, selected) }
     }
+    if (template.checkEmulation) Text(tr("Проверьте режим ESC/POS в самотесте принтера. Для фирменного режима нужен другой драйвер.",
+        "Verify ESC/POS emulation on the printer self-test. Native modes require a different driver."))
+    if (profile.transport != Transport.SUNMI) Text(tr("Шаблон задаёт начальные параметры. Проверьте растр на короткой шкале.",
+        "Presets provide initial settings. Check graphics with the short ruler test."), style = MaterialTheme.typography.bodySmall)
 
     OutlinedTextField(profile.name, { value -> edit { it.copy(name = value.take(72)) } },
         label = { Text(tr("Название", "Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -364,6 +344,7 @@ private fun ConnectionEditor(
     OutlinedTextField(profile.model, { value -> edit { it.copy(model = value.take(72)) } },
         label = { Text(tr("Модель", "Model")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Choice(tr("Подключение", "Transport"), Transport.entries, profile.transport, { transportNames[it.ordinal] }) { type ->
+        template = if (type == Transport.SUNMI) Template.SUNMI else Template.CUSTOM
         edit { old ->
             when {
                 old.transport == type -> old
@@ -407,27 +388,6 @@ private fun ConnectionEditor(
     if (!valid) Text(tr("Проверьте адрес и обязательные поля.", "Check the address and required fields."),
         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     if (!existing) Button(onClick = { onSaved(profile) }, enabled = valid) { Text(tr("Добавить", "Add printer")) }
-}
-
-private fun applyTemplate(profile: PrinterProfile, template: Template): PrinterProfile = when (template) {
-    Template.PAPER_58 -> profile.copy(paperMm = 58, dotWidth = 384, dpi = 203, capabilities = PrinterCapabilities(), autoCut = false)
-    Template.PAPER_80 -> profile.copy(paperMm = 80, dotWidth = 576, dpi = 203, capabilities = PrinterCapabilities(), autoCut = false)
-    Template.SAM4S -> PrinterProfile.sam4sDirect(profile.id)
-    Template.CUSTOM -> profile
-    Template.AURA_8800, Template.AURA_8800E, Template.AURA_9000 -> profile.copy(
-        name = template.label, manufacturer = "POSIFLEX", model = template.label.removePrefix("POSIFLEX "),
-        paperMm = 80, dotWidth = 512, dpi = 203, autoCut = false,
-        capabilities = PrinterCapabilities(cutter = Cutter.PARTIAL, blockBytes = 4096),
-    )
-    Template.EPSON -> profile.copy(name = template.label, manufacturer = "Epson", model = "TM-T88VII",
-        paperMm = 80, dotWidth = 512, dpi = 180, autoCut = false,
-        capabilities = PrinterCapabilities(raster = RasterMode.GRAPHICS, speedControl = true))
-    Template.PT210 -> profile.copy(name = template.label, manufacturer = "GOOJPRT", model = "PT-210",
-        paperMm = 58, dotWidth = 384, dpi = 203, autoCut = false,
-        capabilities = PrinterCapabilities(blockBytes = 2048, pauseMs = 70))
-    Template.SUNMI -> profile.copy(name = template.label, manufacturer = "SUNMI", model = "",
-        transport = Transport.SUNMI, address = "internal", driver = "sunmi", paperMm = 58, dotWidth = 384,
-        dpi = 203, autoCut = false, capabilities = PrinterCapabilities())
 }
 
 @Composable
@@ -546,4 +506,38 @@ private fun NumberInput(
         }, singleLine = true, isError = editing && (number == null || number !in range || !extraCheck(number)),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+}
+
+@Composable
+private fun PrintCompatibility(config: BoothSettings, model: BoothViewModel) {
+    val profile = config.printer ?: return
+    val jobs by model.jobs.collectAsStateWithLifecycle()
+    val sample = jobs.lastOrNull { it.sample && profile.samePrintSetup(it.profile) }
+    val confirmed = profile.confirmedSample.isNotEmpty()
+    val message = when {
+        sample?.state?.active == true -> tr("Проверяем печать…", "Testing print…")
+        sample != null && !sample.state.delivered -> tr("Последняя проба не подтверждена. Проверьте чек и очередь.",
+            "Last test unconfirmed. Check the paper and queue.")
+        confirmed -> tr("Печать с этими настройками подтверждена владельцем.", "Owner confirmed printing with these settings.")
+        sample != null -> tr("Данные переданы. Шкала или фото вышли целиком?", "Data sent. Did the whole ruler or photo print?")
+        else -> tr("Печать не проверена. Для проверки хватит короткой шкалы.", "Printing unverified. Try a short ruler test.")
+    }
+    Text(message, style = MaterialTheme.typography.bodyMedium)
+    fun confirm(id: String) = model.update { current ->
+        val active = current.printer
+        if (active != null && active.samePrintSetup(profile)) current.saveProfile(active.copy(confirmedSample = id))
+        else current
+    }
+    if (confirmed) {
+        TextButton(onClick = { confirm("") }) { Text(tr("Снять подтверждение", "Clear confirmation")) }
+    } else if (sample != null && sample.state.delivered) {
+        TextButton(onClick = { confirm(sample.id) }) { Text(tr("Да, напечатано верно", "Yes, print looks right")) }
+        Text(tr("Если пусто или печатаются символы, проверьте режим ESC/POS и растровую команду. Если обрезан край, уменьшите ширину в точках.",
+            "For blank output or stray characters, check ESC/POS mode and raster command. For clipping, reduce the dot width."),
+            style = MaterialTheme.typography.bodySmall)
+    }
+    OutlinedButton(onClick = { model.testPrint(config, null, calibration = true) },
+        enabled = jobs.none { it.sample && it.state.active }) {
+        Text(tr("Проверить короткой шкалой", "Print short test ruler"))
+    }
 }

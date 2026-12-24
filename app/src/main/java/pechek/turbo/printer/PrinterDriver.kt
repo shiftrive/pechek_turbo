@@ -137,6 +137,16 @@ internal class PrinterManager(
         channel.withLock { driver(profile).probe(profile) }
     }
 
+    suspend fun inspectUsb(profile: PrinterProfile) = withContext(Dispatchers.IO) {
+        require(profile.transport == Transport.USB || profile.transport == Transport.USB_SERIAL)
+        channel.withLock { factory.openUsb(profile).use { (it as? UsbPrinterConnection)?.identity() } }
+    }
+
+    suspend fun identifyCashRegister(profile: PrinterProfile) = withContext(Dispatchers.IO) {
+        require(profile.transport == Transport.USB_SERIAL)
+        channel.withLock { factory.openUsb(profile, shtrih = true).use { it.identifyShtrih() } }
+    }
+
     suspend fun discoverCable(saved: List<PrinterProfile>) = withContext(Dispatchers.IO) {
         channel.withLock { factory.discoverCable(saved.filter { it.transport == Transport.DIRECT_ETHERNET }) }
     }

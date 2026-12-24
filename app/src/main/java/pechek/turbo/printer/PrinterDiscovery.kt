@@ -17,14 +17,12 @@ import android.os.Build
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
-import com.hoho.android.usbserial.driver.UsbSerialProber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import pechek.turbo.printer.ethernet.isAsix88179A
 import kotlin.coroutines.resume
 
 data class PrinterCandidate(
@@ -36,21 +34,7 @@ data class PrinterCandidate(
 )
 
 class PrinterDiscovery(private val context: Context) {
-    fun usbDevices(): List<PrinterCandidate> {
-        val manager = context.usb() ?: return emptyList()
-        return manager.deviceList.values.flatMap { device ->
-            val address = device.usbAddress(manager)
-            val name = device.productName ?: "USB $address"
-            buildList {
-                if (device.isAsix88179A) add(PrinterCandidate("UGREEN CM475 · AX88179A",
-                    Transport.DIRECT_ETHERNET, address))
-                if (findPrinterUsbInterface(device) != null) add(PrinterCandidate(name, Transport.USB, address))
-                if (UsbSerialProber.getDefaultProber().probeDevice(device) != null) {
-                    add(PrinterCandidate(name, Transport.USB_SERIAL, address))
-                }
-            }
-        }
-    }
+    internal suspend fun usbDevices() = withContext(Dispatchers.IO) { context.readUsbInventory() }
 
     @SuppressLint("MissingPermission")
     suspend fun classic(onDevice: (PrinterCandidate) -> Unit) = withContext(Dispatchers.Main) {
