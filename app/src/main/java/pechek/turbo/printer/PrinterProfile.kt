@@ -56,6 +56,7 @@ data class PrinterProfile(
     val peerMac: String = "",
     val capabilities: PrinterCapabilities = PrinterCapabilities(),
     val registerIp: String = "",
+    val useGraphics512: Boolean = false,
     val reverseBits: Boolean = false,
     val confirmedSample: String = "",
     val rightMm: Int? = null, // absent in legacy profiles, follows the left margin
@@ -76,6 +77,7 @@ data class PrinterProfile(
 
     fun validate() {
         require(name.isNotBlank() && address.isNotBlank())
+        require(!useGraphics512 || transport == Transport.USB_RNDIS && dotWidth == 512)
         require(port in 1..65535 && paperMm in 20..120 && dpi in 100..600)
         require(dotWidth in 128..1024 && dotWidth % 8 == 0 && dotWidth <= dots(paperMm))
         require(sideMm in 0..12 && rightMargin in 0..12 && imageWidth >= 48)
@@ -108,6 +110,7 @@ data class PrinterProfile(
     fun toJson() = JSONObject().apply {
         put("id", id); put("name", name); put("manufacturer", manufacturer); put("model", model)
         put("peerMac", peerMac); put("transport", transport.name); put("address", address); put("port", port); put("driver", driver)
+        put("useGraphics512", useGraphics512)
         put("registerIp", registerIp); put("reverseBits", reverseBits)
         put("confirmedSample", confirmedSample)
         put("paper", paperMm); put("width", dotWidth); put("dpi", dpi)
@@ -126,6 +129,7 @@ data class PrinterProfile(
                 manufacturer = optString("manufacturer"), model = optString("model"),
                 peerMac = optString("peerMac"), transport = Transport.valueOf(getString("transport")), address = getString("address"),
                 port = optInt("port", 9100), driver = optString("driver", "escpos"),
+                useGraphics512 = optBoolean("useGraphics512"),
                 registerIp = optString("registerIp"), reverseBits = optBoolean("reverseBits"),
                 confirmedSample = optString("confirmedSample"),
                 paperMm = optInt("paper", 58), dotWidth = optInt("width", 384), dpi = optInt("dpi", 203),

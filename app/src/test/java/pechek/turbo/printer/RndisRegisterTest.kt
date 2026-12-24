@@ -93,7 +93,7 @@ class RndisRegisterTest {
                 6 -> Unit
                 2 -> {
                     assertTrue(bytes.drop(1).fold(0) { n, b -> n xor b.toInt() } == 0)
-                    assertEquals(bytes.size - 3, bytes[1].toInt())
+                    assertEquals(bytes.size - 3, bytes[1].toInt() and 255)
                     commands.add(bytes.copyOfRange(2, bytes.lastIndex))
                     val data = pending.next()
                     assertEquals(bytes[2], data[0])
@@ -154,5 +154,77 @@ class RndisRegisterTest {
         assertEquals(PrinterIssue.PAPER, error.issue)
         assertEquals(1, fake.commands.size)
         assertEquals(71, fake.commands.single().size)
+    }
+    @Test fun singleLineHasNoGraphicsAndStopsIfPaperIsOut() = runBlocking {
+        val info = RegisterGraphics(64, 0)
+        val fake = Register(status(), byteArrayOf(0x12, 0, 1), status())
+        fake.registerTextTest(info, 2)
+        assertEquals(listOf(16, 18, 16), fake.commands.map { it[0].toInt() })
+        assertArrayEquals(byteArrayOf(18, 2, 0, 0, 0, 2) + "TEST 0123456789     ".toByteArray(), fake.commands[1])
+        val empty = Register(status(sub = 2))
+        assertTrue(runCatching { empty.registerTextTest(info, 2) }.isFailure)
+        assertEquals(1, empty.commands.size)
+    }
+
+    @Test fun stepsAreThreeShortCommandsRegardlessOfProfileFeedAndCopies() = runBlocking {
+        val ok = byteArrayOf(-59, 0, 1)
+        val fake = Register(status(), ok, ok, ok, status())
+        fake.registerSteps(RegisterGraphics(64, 0), 7, register.copy(feedMm = 30, copies = 3))
+        assertEquals(listOf(16, 197, 197, 197, 16), fake.commands.map { it[0].toInt() and 255 })
+        for (step in 1..3) {
+            val cmd = fake.commands[step]
+            assertArrayEquals(byteArrayOf(8, 0), cmd.copyOfRange(5, 7))
+            assertEquals(4 * step, cmd.drop(7).count { it.toInt() == -1 })
+        }
+    }
+
+    private val bands = RegisterGraphics(64, 1L shl 42, 64, 600)
+    private val shortRaster = PackedRaster(512, 4, ByteArray(256) { it.toByte() })
+    private fun progress() = RegisterTransfer(RegisterLength.forJob(register, 4))
+
+    @Test fun graphics512UsesExactRangeThenBlanksOnlyThatRange() = runBlocking {
+        val info = ByteArray(33).apply {
+            this[0] = -9; this[7] = 4; this[29] = 64; this[30] = 64; this[31] = 88; this[32] = 2
+        }
+        val load = byteArrayOf(0x4e, 0, 1)
+        val fake = Register(info, load, load, status(), byteArrayOf(0x4d, 0, 1), status(), load, load)
+        val caps = fake.readGraphicsInfo()
+        assertEquals(bands, caps)
+        val transfer = progress()
+        fake.sendRegisterBands(caps, 9, register.copy(useGraphics512 = true), shortRaster, transfer)
+        val sent = fake.commands
+        assertEquals(listOf(247, 78, 78, 16, 77, 16, 78, 78), sent.map { it[0].toInt() and 255 })
+        assertArrayEquals(byteArrayOf(78, 9, 0, 0, 0, 64, -103, 1, 3, 0, 1), sent[1].copyOf(11))
+        assertArrayEquals(byteArrayOf(77, 9, 0, 0, 0, -103, 1, -100, 1, 1, 1, 2), sent[4])
+        assertArrayEquals(shortRaster.bytes, sent[1].drop(11).toByteArray() + sent[2].drop(11).toByteArray())
+        for (i in 1..2) {
+            assertArrayEquals(sent[i].copyOf(11), sent[i+5].copyOf(11))
+            assertTrue(sent[i+5].drop(11).all { it.toInt() == 0 })
+        }
+        assertEquals(4, transfer.rows.value)
+    }
+
+    @Test fun noWritesWithoutSupportConsentOrAfterStop() = runBlocking {
+        val fake = Register()
+        val selected = register.copy(useGraphics512 = true)
+        for (info in listOf(bands.copy(flags = 0), bands.copy(bufferStride = 40), bands.copy(bufferLines = 599))) {
+            assertTrue(runCatching { fake.sendRegisterBands(info, 9, selected, shortRaster, progress()) }.isFailure)
+        }
+        assertTrue(runCatching { fake.sendRegisterBands(bands, 9, register, shortRaster, progress()) }.isFailure)
+        val stopped = progress().also { it.stop() }
+        assertTrue(runCatching { fake.sendRegisterBands(bands, 9, selected, shortRaster, stopped) }.isFailure)
+        assertTrue(runCatching { fake.sendRegisterRaster(bands, 9, register, shortRaster, stopped) }.isFailure)
+        assertTrue(fake.commands.isEmpty())
+    }
+
+    @Test fun repeatedC5RowsAreBoundedWithStatusPollAndFeedIsCounted() = runBlocking {
+        val accepted = byteArrayOf(-59, 0, 1)
+        val fake = Register(accepted, accepted, accepted, accepted, status(), accepted, accepted)
+        val profile = register.copy(feedMm = 1, copies = 2)
+        val length = RegisterLength.forJob(profile, 65)
+        assertEquals(146, length.totalRows)
+        assertEquals(9.13, length.mmPerCopy, 0.02)
+        fake.sendRegisterRaster(bands, 9, profile, PackedRaster(512, 65, ByteArray(65 * 64)))
+        assertEquals(listOf(16,16,16,16,0,1,8), fake.commands.map { if (it[0].toInt() == 16) 0 else it[5].toInt() })
     }
 }

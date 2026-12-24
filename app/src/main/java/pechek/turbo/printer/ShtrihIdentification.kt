@@ -5,7 +5,7 @@ import kotlinx.coroutines.ensureActive
 
 /** Standard Shtrih link. Never drain an outstanding reply or repeat a print command. */
 internal suspend fun PrinterConnection.shtrih(code: Int, params: ByteArray = byteArrayOf()): ByteArray {
-    require(code in listOf(0xfc, 0xf7, 0x10, 0xc5) && params.size <= 254)
+    require(code in listOf(0xfc, 0xf7, 0x10, 0xc5, 0x12, 0x4e, 0x4d) && params.size <= 254)
     val start = System.nanoTime()
     suspend fun next(): Int {
         currentCoroutineContext().ensureActive()

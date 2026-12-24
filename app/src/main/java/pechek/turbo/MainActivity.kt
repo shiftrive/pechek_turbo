@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
                             BoothScreen.Settings -> SettingsScreen(config, model)
                         }
                     }
+                    pechek.turbo.ui.RegisterStop(model)
                     BackHandler(enabled = screen != BoothScreen.Camera) {
                         if (screen is BoothScreen.Review) model.retake()
                         else if (screen !is BoothScreen.Printing) model.camera()

@@ -135,6 +135,8 @@ internal class PrinterManager(
 ) {
     private val register = ShtrihDriver(factory)
     val authorizedRegister = register.authorized
+    val registerTransfer = register.transfer
+    val registerGraphics = register.capabilities
     private val drivers = (listOf(EscPosDriver(factory), register) + vendorDrivers).associateBy { it.id }
     private val channel = Mutex()
 
@@ -176,6 +178,10 @@ internal class PrinterManager(
 
     suspend fun authorizeRegister(profile: PrinterProfile, password: Int, progress: (RndisStage) -> Unit) = withContext(Dispatchers.IO) {
         serialized(true) { register.authorize(profile, password, progress) }
+    }
+
+    suspend fun diagnoseRegister(profile: PrinterProfile, test: RegisterTest) = withContext(Dispatchers.IO) {
+        serialized(true) { register.diagnose(profile, test) }
     }
 
     suspend fun forgetRegister() = channel.withLock { register.forget() }

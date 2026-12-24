@@ -191,7 +191,8 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
             if ('/' in active.address && it.allowed) it.address == active.address
             else it.address.substringBefore('/').equals(active.address.substringBefore('/'), ignoreCase = true)
         }
-        val language = if (register) "Штрих-М · C5" else if (active.transport == Transport.SUNMI) "SUNMI SDK" else "ESC/POS · " + active.capabilities.raster.label
+        val language = if (register && active.useGraphics512) tr("Штрих-М · Графика-512", "Shtrih-M · Graphics-512")
+            else if (register) "Штрих-М · C5" else if (active.transport == Transport.SUNMI) "SUNMI SDK" else "ESC/POS · " + active.capabilities.raster.label
         Text("$language · ${active.paperMm} " + tr("мм", "mm") + " · ${active.dotWidth} " + tr("точек", "dots") + " · ${active.dpi} dpi")
         val status = if (active.capabilities.status == StatusProtocol.NONE) tr("без опроса", "disabled") else active.capabilities.status.name
         val cut = if (active.autoCut) tr("включена", "enabled") else tr("выключена", "disabled")
@@ -341,7 +342,7 @@ private fun ConnectionEditor(
     if (initial.transport == Transport.USB_RNDIS) {
         Text(initial.name + " · " + initial.registerIp + ":" + initial.port)
         Text(tr("Чтобы изменить адрес или порт, заново найдите кассу в списке USB.", "To change IP or port, rediscover the register via USB."))
-        Toggle(tr("Обратить порядок битов C5", "Reverse C5 bit order"), profile.reverseBits) { flip ->
+        Toggle(tr("Обратить порядок битов графики", "Reverse graphics bit order"), profile.reverseBits) { flip ->
             edit { it.copy(reverseBits = flip) }
         }
         Text(tr("Если тонкие линии на шкале разбиты на фрагменты по 8 точек, переключите порядок битов и повторите пробу.",

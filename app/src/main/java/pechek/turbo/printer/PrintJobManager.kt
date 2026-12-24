@@ -47,6 +47,7 @@ data class PrintJob(
     val fortune: String? = null,
     val paperSeed: Int = 0,
     val calibration: Boolean = false,
+    val preparedRows: Int = 0,
 ) {
     internal fun encode() = JSONObject().apply {
         put("id", id); put("created", createdAt); put("state", state.name); put("profile", profile.toJson())
@@ -54,6 +55,7 @@ data class PrintJob(
         put("receipt", receipt.json()); put("fortune", fortune)
         put("paperSeed", paperSeed)
         put("calibration", calibration)
+        put("preparedRows", preparedRows)
         put("sample", sample); put("issue", issue?.name)
     }.toString()
 
@@ -66,7 +68,7 @@ data class PrintJob(
                 StyleSettings.fromJson(getJSONObject("style"), preset),
                 PhotoAspect.valueOf(getString("aspect")), getBoolean("sample"),
                 optString("issue").takeIf { it.isNotEmpty() }?.let(PrinterIssue::valueOf),
-                ReceiptLayout.read(optJSONObject("receipt")), optString("fortune").takeIf(String::isNotEmpty), optInt("paperSeed"), optBoolean("calibration"),
+                ReceiptLayout.read(optJSONObject("receipt")), optString("fortune").takeIf(String::isNotEmpty), optInt("paperSeed"), optBoolean("calibration"), optInt("preparedRows"),
             )
         }
     }
@@ -82,6 +84,8 @@ internal fun recoveredJob(job: PrintJob): PrintJob = when (job.state) {
 
 internal fun PrintJob.forRetry(profiles: List<PrinterProfile>): PrintJob {
     val current = profiles.singleOrNull { it.id == profile.id }
+    if (profile.transport == Transport.USB_RNDIS && current?.useGraphics512 != profile.useGraphics512)
+        throw PrinterException(PrinterIssue.INVALID_SETTINGS, "Register graphics mode changed")
     val samePrinter = profile.transport == Transport.DIRECT_ETHERNET && profile.peerMac.isNotBlank() &&
         current?.transport == Transport.DIRECT_ETHERNET && current.peerMac == profile.peerMac
     val target = if (current != null && samePrinter) {
@@ -299,7 +303,20 @@ internal class PrintJobManager(
         }
     }
 
-    private suspend fun runJob(job: PrintJob) {
+    suspend fun expectedLength(job: PrintJob): RegisterLength? = withContext(Dispatchers.IO) {
+        val height = if (job.preparedRows in 1..MAX_TICKET_ROWS) job.preparedRows else {
+            try {
+                DataInputStream(File(directory(job), "raster.bin").inputStream()).use {
+                    if (it.readInt() != job.profile.dotWidth) return@withContext null
+                    it.readInt().takeIf { h -> h in 1..MAX_TICKET_ROWS } ?: return@withContext null
+                }
+            } catch (_: IOException) { return@withContext null }
+        }
+        RegisterLength.forJob(job.profile, height)
+    }
+
+    private suspend fun runJob(initial: PrintJob) {
+        var job = initial
         var phase = JobState.PREPARING
         val directory = directory(job)
         try {
@@ -320,6 +337,7 @@ internal class PrintJobManager(
                 sourceFile(directory).delete()
                 packed
             }
+            if (job.profile.transport == Transport.USB_RNDIS) job = job.copy(preparedRows = raster.height)
             phase = JobState.CONNECTING
             transition(job, phase)
             val completion = printer.print(job.profile, raster) {

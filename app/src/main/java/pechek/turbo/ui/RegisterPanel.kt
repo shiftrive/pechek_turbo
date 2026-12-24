@@ -127,7 +127,7 @@ internal fun BoothSettings.selectRegister(found: PrinterProfile): BoothSettings 
     val old = profiles.singleOrNull { it.transport == Transport.USB_RNDIS && it.address == found.address &&
         it.peerMac == found.peerMac && it.model == found.model }
     val selected = old?.copy(registerIp = found.registerIp, port = found.port, dotWidth = found.dotWidth,
-        paperMm = found.paperMm) ?: found
+        paperMm = found.paperMm, useGraphics512 = old.useGraphics512 && found.dotWidth == 512) ?: found
     return saveProfile(selected).copy(activeId = selected.id)
 }
 
@@ -144,7 +144,7 @@ internal fun RegisterAccess(
     var busy by remember { mutableStateOf(false) }
     var failure by remember(profile.id) { mutableStateOf<PrinterIssue?>(null) }
     val ready = authorized?.sameRegister(profile) == true
-    Text(tr("USB · Штрих-М · только нефискальная графика", "USB · Shtrih-M · non-fiscal graphics only"))
+    Text(tr("USB · Штрих-М · только нефискальная печать", "USB · Shtrih-M · non-fiscal printing only"))
     if (ready) {
         Text(tr("Оператор проверен. Перед каждой печатью проверяется состояние ККТ.",
             "Operator verified. Register status is checked before each print."))
@@ -209,4 +209,5 @@ internal fun RegisterAccess(
             }, color = MaterialTheme.colorScheme.error)
         }
     }
+    RegisterDiagnosticsPanel(profile, model, ready, enabled && !busy, onBusy)
 }
