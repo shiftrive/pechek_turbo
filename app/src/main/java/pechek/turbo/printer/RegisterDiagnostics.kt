@@ -27,7 +27,7 @@ internal suspend fun PrinterConnection.registerStatus(info: RegisterGraphics, pa
     )
 }
 
-// One standalone non-fiscal text command. No C5, feed, cutter, test cycle, or receipt commands.
+// Only the text body. The caller handles feed and cutting once per test.
 internal suspend fun PrinterConnection.registerTextTest(info: RegisterGraphics, password: Int) {
     registerStatus(info, password).checkReady()
     val text = "TEST 0123456789".padEnd(20).toByteArray(Charsets.US_ASCII)
@@ -72,6 +72,18 @@ internal suspend fun PrinterConnection.registerSteps(info: RegisterGraphics, pas
         val start = row * info.stride + info.stride / 2 - 6
         pixels.fill(-1, start, start + 4 * (1 + row / 8))
     }
-    sendRegisterRaster(info, password, profile.copy(feedMm = 0, copies = 1), PackedRaster(info.width, 24, pixels))
+    sendRegisterRaster(info, password, profile.copy(feedMm = 0, copies = 1, registerCut = RegisterCut.OFF), PackedRaster(info.width, 24, pixels))
     checkRegister(info, password, after = true)
+}
+
+internal suspend fun PrinterConnection.runRegisterTest(
+    info: RegisterGraphics, password: Int, profile: PrinterProfile, test: RegisterTest,
+): RegisterStatus {
+    when (test) {
+        RegisterTest.STATUS -> return registerStatus(info, password)
+        RegisterTest.TEXT -> registerTextTest(info, password)
+        RegisterTest.STEPS -> registerSteps(info, password, profile)
+    }
+    finishRegisterTicket(info, password, profile)
+    return registerStatus(info, password)
 }

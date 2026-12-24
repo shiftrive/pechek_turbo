@@ -44,6 +44,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import pechek.turbo.printer.Cutter
+import pechek.turbo.printer.RegisterCut
 import pechek.turbo.printer.PrinterCandidate
 import pechek.turbo.printer.PrinterException
 import pechek.turbo.printer.PrinterIssue
@@ -466,7 +467,23 @@ internal fun PrintParameters(config: BoothSettings, model: BoothViewModel) {
         NumberInput(tr("Нижнее поле, мм", "Bottom margin, mm"), profile.bottomMm, 0..20) { value -> edit { it.copy(bottomMm = value) } }
         NumberInput(tr("Протяжка, мм", "Extra feed, mm"), profile.feedMm, 0..30) { value -> edit { it.copy(feedMm = value) } }
         Choice(tr("Копий", "Copies"), listOf(1, 2, 3), profile.copies, Int::toString) { count -> edit { it.copy(copies = count) } }
-        if (profile.transport != Transport.USB_RNDIS) {
+        if (profile.transport == Transport.USB_RNDIS) {
+            val labels = mapOf(
+                RegisterCut.OFF to tr("Выключена", "Off"),
+                RegisterCut.FULL to tr("Полная", "Full"),
+                RegisterCut.PARTIAL to tr("Частичная", "Partial"),
+            )
+            Choice(tr("Автоотрезка ККТ", "Register auto-cut"), RegisterCut.entries,
+                profile.registerCut, { labels.getValue(it) }) { value -> edit { it.copy(registerCut = value) } }
+            if (profile.registerCut != RegisterCut.OFF) {
+                NumberInput(tr("Перед отрезкой, строк", "Lines before cut"), profile.registerCutFeedLines, 0..8) { n ->
+                    edit { it.copy(registerCutFeedLines = n) }
+                }
+                Text(tr("После каждой копии и пробы, если касса подтвердила резак. Строки добавляются к обычной протяжке. Если касса сама подаёт бумагу к ножу, можно выбрать 0.",
+                    "After each copy and test when the register reports a cutter. Lines are added to normal feed. Select 0 if the register feeds to the blade automatically."),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
             if (profile.transport != Transport.SUNMI) Choice(tr("Растровая команда", "Raster command"), RasterMode.entries, profile.capabilities.raster, { it.label }) { mode ->
                 edit { it.copy(capabilities = it.capabilities.copy(raster = mode)) }
             }

@@ -19,11 +19,23 @@ internal fun RegisterDiagnosticsPanel(
     }
     estimate?.let {
         val mm = it.mmPerCopy.roundToInt()
-        Text(tr("Последнее задание по расчёту ≈ $mm мм × ${it.copies}. Фактическая протяжка может отличаться.",
-            "Last job estimate ≈ $mm mm × ${it.copies}. Actual feed may differ."))
+        Text(tr("До подачи к ножу ≈ $mm мм × ${it.copies}. Фактическая протяжка может отличаться.",
+            "Last job before cutter feed ≈ $mm mm × ${it.copies}. Actual feed may differ."))
     }
     if (!ready) return
     val graphics by model.app.printer.registerGraphics.collectAsStateWithLifecycle()
+    val cutSummary = when {
+        graphics?.supportsCutter != true -> tr("ККТ не подтвердила наличие резака. Команда отрезки отключена.",
+            "Cutter not reported by the register. Cutting disabled.")
+        profile.registerCut == RegisterCut.OFF -> tr("Автоотрезка выключена.", "Automatic cutting off.")
+        else -> {
+            val feed = profile.registerCutFeedLines
+            if (profile.registerCut == RegisterCut.FULL)
+                tr("Полная отрезка · подача перед ножом в строках — $feed", "Full cut · $feed lines before cutting")
+            else tr("Частичная отрезка · подача перед ножом в строках — $feed", "Partial cut · $feed lines before cutting")
+        }
+    }
+    Text(cutSummary, style = MaterialTheme.typography.bodyMedium)
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<RegisterTest?>(null) }
@@ -80,16 +92,15 @@ internal fun RegisterDiagnosticsPanel(
         Text(tr("Проба одной строкой", "Single line test"))
     }
     if (confirm == RegisterTest.TEXT) ConfirmDialog(tr("Проверить текст?", "Test text printing?"),
-        tr("Одна строка TEST 0123456789 без фото и дополнительной протяжки. Строка может остаться под крышкой.",
-            "One TEST 0123456789 line without graphics or extra feed. It may remain under the cover."),
+        tr("Одна строка TEST 0123456789. ", "One line of TEST 0123456789. ") + cutSummary,
         tr("Напечатать", "Print"), { confirm = null }) { confirm = null; runTest(RegisterTest.TEXT) }
     if (!profile.useGraphics512) {
         OutlinedButton(enabled = enabled && !busy, onClick = { confirm = RegisterTest.STEPS }) {
             Text(tr("Три ступеньки C5", "Three C5 steps"))
         }
         if (confirm == RegisterTest.STEPS) ConfirmDialog(tr("Проверить интервалы C5?", "Check C5 spacing?"),
-            tr("Только если текст вышел нормально. Три соприкасающиеся полосы общей высотой 24 точки, около 3 мм при 203 dpi. Без дополнительной протяжки.",
-                "Only if the text printed correctly. Three touching bars, 24 dots total, about 3 mm at 203 dpi. No extra feed."),
+            tr("Только если текст вышел нормально. Три соприкасающиеся полосы общей высотой 24 точки, около 3 мм при 203 dpi. ",
+                "Only if the text printed correctly. Three touching bars, 24 dots total, about 3 mm at 203 dpi. ") + cutSummary,
             tr("Напечатать", "Print"), { confirm = null }) { confirm = null; runTest(RegisterTest.STEPS) }
     }
 

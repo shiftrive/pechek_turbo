@@ -227,4 +227,73 @@ class RndisRegisterTest {
         fake.sendRegisterRaster(bands, 9, profile, PackedRaster(512, 65, ByteArray(65 * 64)))
         assertEquals(listOf(16,16,16,16,0,1,8), fake.commands.map { if (it[0].toInt() == 16) 0 else it[5].toInt() })
     }
+
+    private val cutter = bands.copy(flags = bands.flags or (1L shl 13))
+    private fun ack(code: Int) = byteArrayOf(code.toByte(), 0, 1)
+    private fun Register.codes() = commands.map { it[0].toInt() and 255 }
+
+    @Test fun oldRegisterProfilesDefaultToFullCutAndSettingsPersist() {
+        val legacy = register.toJson().apply { remove("registerCut"); remove("registerCutFeedLines") }
+        val profile = PrinterProfile.fromJson(legacy)
+        assertEquals(RegisterCut.FULL, profile.registerCut)
+        assertEquals(5, profile.registerCutFeedLines)
+        val partial = profile.copy(registerCut = RegisterCut.PARTIAL, registerCutFeedLines = 2)
+        val settings = BoothSettings().selectRegister(partial)
+        assertEquals(partial, BoothSettings.decode(settings.encode()).printer)
+        assertEquals(RegisterCut.OFF, PrinterProfile().registerCut)
+        assertTrue(runCatching { profile.copy(registerCutFeedLines = 9).validate() }.isFailure)
+    }
+
+    @Test fun textAndStepsEachFeedAndCutOnceAndStatusNeverDoes() = runBlocking {
+        val statusOnly = Register(status())
+        statusOnly.runRegisterTest(cutter, 42, register, RegisterTest.STATUS)
+        assertEquals(listOf(16), statusOnly.codes())
+        for (test in listOf(RegisterTest.TEXT, RegisterTest.STEPS)) {
+            val actions = if (test == RegisterTest.TEXT) listOf(18) else listOf(197,197,197)
+            val fake = Register(status(), *actions.map { ack(it) }.toTypedArray(), status(),
+                ack(41), status(), ack(37), status(), status())
+            fake.runRegisterTest(cutter, 42, register.copy(copies = 3), test)
+            assertEquals(listOf(16) + actions + listOf(16,41,16,37,16,16), fake.codes())
+            assertArrayEquals(byteArrayOf(41,42,0,0,0,2,5), fake.commands[fake.codes().indexOf(41)])
+            assertArrayEquals(byteArrayOf(37,42,0,0,0,0), fake.commands[fake.codes().indexOf(37)])
+        }
+    }
+
+    @Test fun graphics512CutFollowsLastBlockAndCleanupForEachCopy() = runBlocking {
+        val copy = arrayOf(status(), ack(78), ack(78), status(), ack(77), status(), ack(78), ack(78),
+            status(), ack(37), status())
+        val fake = Register(*copy, *copy)
+        val profile = register.copy(useGraphics512 = true, copies = 2, registerCut = RegisterCut.PARTIAL, registerCutFeedLines = 0)
+        var started = 0
+        fake.printRegisterCopies(cutter, 2, profile, shortRaster, progress()) { started++ }
+        assertEquals(1, started)
+        val expected = listOf(16,78,78,16,77,16,78,78,16,37,16)
+        assertEquals(expected + expected, fake.codes())
+        assertArrayEquals(byteArrayOf(37,2,0,0,0,1), fake.commands[9])
+    }
+
+    @Test fun noCutIfMissingDisabledStoppedOrFeedFails() = runBlocking {
+        val noWrites = Register()
+        noWrites.finishRegisterTicket(bands, 1, register)
+        noWrites.finishRegisterTicket(cutter, 1, register.copy(registerCut = RegisterCut.OFF))
+        val stopped = progress().also { it.stop() }
+        assertTrue(runCatching { noWrites.finishRegisterTicket(cutter, 1, register, stopped) }.isFailure)
+        assertTrue(noWrites.commands.isEmpty())
+        val outOfPaper = Register(ack(41), status(sub = 2))
+        assertTrue(runCatching { outOfPaper.finishRegisterTicket(cutter, 1, register) }.isFailure)
+        assertEquals(listOf(41,16), outOfPaper.codes())
+        val failedPrint = Register(status(), byteArrayOf(18,107))
+        assertTrue(runCatching { failedPrint.runRegisterTest(cutter, 1, register, RegisterTest.TEXT) }.isFailure)
+        assertEquals(listOf(16,18), failedPrint.codes())
+    }
+
+    @Test fun cutterFaultNeverRetriesOrPrintsNextCopy() = runBlocking {
+        val fake = Register(status(), ack(197), status(), ack(41), status(), byteArrayOf(37,113))
+        val image = PackedRaster(512, 1, ByteArray(64))
+        val err = runCatching {
+            fake.printRegisterCopies(cutter, 1, register.copy(copies = 3), image, progress()) {}
+        }.exceptionOrNull() as PrinterException
+        assertEquals(PrinterIssue.REGISTER_CUTTER, err.issue)
+        assertEquals(listOf(16,197,16,41,16,37), fake.codes())
+    }
 }

@@ -12,6 +12,7 @@ import pechek.turbo.printer.ethernet.RndisStage
 internal data class RegisterGraphics(val stride: Int, val flags: Long,
     val bufferStride: Int = 0, val bufferLines: Int = 0,
 ) {
+    val supportsCutter get() = has(13)
     val supportsBands get() = has(42) && stride == 64 && bufferStride == 64 && bufferLines >= 600
     val width get() = stride * 8
     fun has(bit: Int) = (flags and (1L shl bit)) != 0L
@@ -111,6 +112,27 @@ internal suspend fun PrinterConnection.sendRegisterRaster(
     }
 }
 
+// Each copy is one complete print + optional cut.
+// Never put the cut in a finally block or retry it after a lost acknowledgement.
+internal suspend fun PrinterConnection.printRegisterCopies(
+    info: RegisterGraphics, password: Int, profile: PrinterProfile, raster: PackedRaster,
+    transfer: RegisterTransfer, beforeTransfer: suspend () -> Unit,
+) {
+    require(profile.transport == Transport.USB_RNDIS && raster.width == info.width && profile.dotWidth == info.width)
+    if (profile.useGraphics512 && !info.supportsBands)
+        throw PrinterException(PrinterIssue.INVALID_SETTINGS, "Graphics-512 not confirmed")
+    repeat(profile.copies) { copy ->
+        transfer.check()
+        checkRegister(info, password)
+        transfer.check()
+        if (copy == 0) beforeTransfer()
+        if (profile.useGraphics512) sendRegisterBands(info, password, profile, raster, transfer)
+        else sendRegisterRaster(info, password, profile, raster, transfer)
+        checkRegister(info, password, after = true)
+        finishRegisterTicket(info, password, profile, transfer)
+    }
+}
+
 internal class ShtrihDriver(private val factory: ConnectionFactory) : PrinterDriver {
     override val id = "shtrih"
     private var operator: Int? = null
@@ -173,12 +195,7 @@ internal class ShtrihDriver(private val factory: ConnectionFactory) : PrinterDri
         val value = password(profile)
         useRegister(profile) { link, info ->
             graphics.value = info
-            when (test) {
-                RegisterTest.STATUS -> Unit
-                RegisterTest.TEXT -> link.registerTextTest(info, value)
-                RegisterTest.STEPS -> link.registerSteps(info, value, profile)
-            }
-            link.registerStatus(info, value)
+            link.runRegisterTest(info, value, profile, test)
         }
     }
 
@@ -191,21 +208,11 @@ internal class ShtrihDriver(private val factory: ConnectionFactory) : PrinterDri
     override suspend fun print(profile: PrinterProfile, raster: PackedRaster, beforeTransfer: suspend () -> Unit): PrintCompletion = withSession {
         val value = password(profile)
         useRegister(profile) { link, info ->
-            require(raster.width == info.width)
-            if (profile.useGraphics512 && !info.supportsBands)
-                throw PrinterException(PrinterIssue.INVALID_SETTINGS, "Graphics-512 not confirmed")
+            graphics.value = info
             val transfer = RegisterTransfer(RegisterLength.forJob(profile, raster.height))
             live.value = transfer
             try {
-                repeat(profile.copies) { copy ->
-                    transfer.check()
-                    link.checkRegister(info, value)
-                    transfer.check()
-                    if (copy == 0) beforeTransfer()
-                    if (profile.useGraphics512) link.sendRegisterBands(info, value, profile, raster, transfer)
-                    else link.sendRegisterRaster(info, value, profile, raster, transfer)
-                    link.checkRegister(info, value, after = true)
-                }
+                link.printRegisterCopies(info, value, profile, raster, transfer, beforeTransfer)
             } finally {
                 live.value = null
             }

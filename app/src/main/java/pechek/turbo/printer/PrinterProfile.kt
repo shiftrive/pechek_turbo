@@ -15,6 +15,8 @@ enum class RasterMode(val label: String) {
     RASTER("GS v 0"), GRAPHICS("GS ( L"), COLUMN("ESC *")
 }
 enum class Cutter(val label: String) { NONE("—"), PARTIAL("GS V 66") }
+// A Shtrih cutter uses authenticated command 25h, never the ESC/POS GS V mode.
+enum class RegisterCut { OFF, FULL, PARTIAL }
 enum class StatusProtocol { NONE, DLE_EOT, AURA }
 
 data class PrinterCapabilities(
@@ -58,6 +60,8 @@ data class PrinterProfile(
     val registerIp: String = "",
     val useGraphics512: Boolean = false,
     val reverseBits: Boolean = false,
+    val registerCut: RegisterCut = if (transport == Transport.USB_RNDIS) RegisterCut.FULL else RegisterCut.OFF,
+    val registerCutFeedLines: Int = 5,
     val confirmedSample: String = "",
     val rightMm: Int? = null, // absent in legacy profiles, follows the left margin
 ) {
@@ -77,6 +81,8 @@ data class PrinterProfile(
 
     fun validate() {
         require(name.isNotBlank() && address.isNotBlank())
+        require(registerCutFeedLines in 0..8)
+        require(registerCut == RegisterCut.OFF || transport == Transport.USB_RNDIS)
         require(!useGraphics512 || transport == Transport.USB_RNDIS && dotWidth == 512)
         require(port in 1..65535 && paperMm in 20..120 && dpi in 100..600)
         require(dotWidth in 128..1024 && dotWidth % 8 == 0 && dotWidth <= dots(paperMm))
@@ -111,6 +117,8 @@ data class PrinterProfile(
         put("id", id); put("name", name); put("manufacturer", manufacturer); put("model", model)
         put("peerMac", peerMac); put("transport", transport.name); put("address", address); put("port", port); put("driver", driver)
         put("useGraphics512", useGraphics512)
+        put("registerCut", registerCut.name)
+        put("registerCutFeedLines", registerCutFeedLines)
         put("registerIp", registerIp); put("reverseBits", reverseBits)
         put("confirmedSample", confirmedSample)
         put("paper", paperMm); put("width", dotWidth); put("dpi", dpi)
@@ -130,6 +138,9 @@ data class PrinterProfile(
                 peerMac = optString("peerMac"), transport = Transport.valueOf(getString("transport")), address = getString("address"),
                 port = optInt("port", 9100), driver = optString("driver", "escpos"),
                 useGraphics512 = optBoolean("useGraphics512"),
+                registerCut = RegisterCut.valueOf(optString("registerCut",
+                    if (getString("transport") == Transport.USB_RNDIS.name) "FULL" else "OFF")),
+                registerCutFeedLines = optInt("registerCutFeedLines", 5),
                 registerIp = optString("registerIp"), reverseBits = optBoolean("reverseBits"),
                 confirmedSample = optString("confirmedSample"),
                 paperMm = optInt("paper", 58), dotWidth = optInt("width", 384), dpi = optInt("dpi", 203),

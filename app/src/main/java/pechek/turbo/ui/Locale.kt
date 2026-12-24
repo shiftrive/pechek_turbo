@@ -47,6 +47,7 @@ internal fun PrinterIssue.label(): String = when (this) {
     PrinterIssue.NETWORK -> tr("Сетевой принтер недоступен", "Network printer unavailable")
     PrinterIssue.CONNECTION -> tr("Связь с принтером прервалась", "Printer connection failed")
     PrinterIssue.PAPER -> tr("В принтере закончилась бумага", "Printer is out of paper")
+    PrinterIssue.REGISTER_CUTTER -> tr("Проверьте чек и резак ККТ перед повтором", "Check the receipt and cutter before retrying")
     PrinterIssue.COVER -> tr("Крышка принтера открыта", "Printer cover is open")
     PrinterIssue.OVERHEAT -> tr("Принтеру нужно остыть", "Printer needs to cool down")
     PrinterIssue.OFFLINE -> tr("Принтер временно недоступен", "Printer is temporarily unavailable")

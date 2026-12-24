@@ -16,8 +16,8 @@ android {
         applicationId = "pechek.turbo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.13.0"
+        versionCode = 17
+        versionName = "1.13.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

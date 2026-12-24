@@ -84,8 +84,10 @@ internal fun recoveredJob(job: PrintJob): PrintJob = when (job.state) {
 
 internal fun PrintJob.forRetry(profiles: List<PrinterProfile>): PrintJob {
     val current = profiles.singleOrNull { it.id == profile.id }
-    if (profile.transport == Transport.USB_RNDIS && current?.useGraphics512 != profile.useGraphics512)
-        throw PrinterException(PrinterIssue.INVALID_SETTINGS, "Register graphics mode changed")
+    if (profile.transport == Transport.USB_RNDIS && (current == null ||
+            current.useGraphics512 != profile.useGraphics512 || current.registerCut != profile.registerCut ||
+            current.registerCutFeedLines != profile.registerCutFeedLines))
+        throw PrinterException(PrinterIssue.INVALID_SETTINGS, "Register graphics or feed/cut settings changed")
     val samePrinter = profile.transport == Transport.DIRECT_ETHERNET && profile.peerMac.isNotBlank() &&
         current?.transport == Transport.DIRECT_ETHERNET && current.peerMac == profile.peerMac
     val target = if (current != null && samePrinter) {
