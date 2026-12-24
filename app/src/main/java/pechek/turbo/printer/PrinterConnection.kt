@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import kotlinx.coroutines.delay
+import pechek.turbo.printer.ethernet.RndisStage
 import pechek.turbo.printer.ethernet.CableEndpoint
 import pechek.turbo.printer.ethernet.DirectEthernetConnection
 import pechek.turbo.printer.ethernet.isAsix88179A
@@ -105,6 +106,12 @@ class ConnectionFactory(private val context: Context) {
             if (profile.transport == Transport.SPP) openSpp(device) else BleConnection.open(context, device)
         }
         Transport.USB, Transport.USB_SERIAL -> openUsb(profile)
+        Transport.USB_RNDIS -> {
+            profile.validate()
+            val (manager, device) = usbDevice(profile)
+            if (!manager.hasPermission(device)) throw PrinterException(PrinterIssue.PERMISSION)
+            DirectEthernetConnection.openRegister(manager, device, profile.registerIp, profile.port, profile.peerMac, false) {}.first
+        }
         Transport.DIRECT_ETHERNET -> {
             profile.validate()
             val (manager, device) = usbDevice(profile)
@@ -143,6 +150,28 @@ class ConnectionFactory(private val context: Context) {
         } catch (error: Exception) {
             socket.close()
             throw error
+        }
+    }
+
+    internal suspend fun findRegister(
+        entry: UsbEntry, ip: String, port: Int, automatic: Boolean, progress: (RndisStage) -> Unit,
+    ): PrinterProfile {
+        val manager = context.usb() ?: throw PrinterException(PrinterIssue.USB_MISSING)
+        val device = manager.deviceList.values.singleOrNull {
+            it.deviceId == entry.id && it.usbId() == entry.address.substringBefore('/')
+        } ?: throw PrinterException(PrinterIssue.USB_MISSING)
+        if (!manager.hasPermission(device)) throw PrinterException(PrinterIssue.PERMISSION)
+        val address = device.usbAddress(manager)
+        val (link, endpoint) = DirectEthernetConnection.openRegister(manager, device, ip, port, "", automatic, progress)
+        return link.use {
+            progress(RndisStage.IDENTIFY)
+            val name = it.identifyShtrih()
+            progress(RndisStage.GRAPHICS)
+            val info = it.readGraphicsInfo()
+            PrinterProfile(name = name, model = name, manufacturer = "Штрих-М", driver = "shtrih",
+                transport = Transport.USB_RNDIS, address = address, registerIp = endpoint.address, port = port,
+                peerMac = endpoint.peer.mac, dotWidth = info.width, paperMm = if (info.width <= 384) 58 else 80)
+                .also { profile -> profile.validate() }
         }
     }
 

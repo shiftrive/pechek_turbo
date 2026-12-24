@@ -33,7 +33,7 @@ internal object NativeDirectTcp {
 }
 
 internal class DirectEthernetConnection private constructor(
-    private val usbLink: AsixUsbEthernetLink,
+    private val usbLink: CableLink,
     private val peerMac: ByteArray?,
 ) : PrinterConnection {
     private val frame = ByteArray(1514)
@@ -53,6 +53,9 @@ internal class DirectEthernetConnection private constructor(
             sendFrames()
             if (written == 0) pump()
         }
+        // RNDIS is used only for the acknowledged register protocol. A write is followed by
+        // a read (or the next ENQ). Do not stall every control byte on delayed TCP ACKs.
+        if (usbLink is RndisUsbLink) return
         while (NativeDirectTcp.pending() != 0) {
             currentCoroutineContext().ensureActive()
             checkDeadline(deadline, "Printer did not acknowledge the Ethernet print data")
@@ -86,7 +89,8 @@ internal class DirectEthernetConnection private constructor(
         }
     }
 
-    private fun pump() {
+    private suspend fun pump() {
+        if (usbLink is RndisUsbLink) usbLink.keepAlive()
         try {
             NativeDirectTcp.tick()
             sendFrames()
@@ -126,7 +130,7 @@ internal class DirectEthernetConnection private constructor(
         private val inUse = AtomicBoolean()
 
         // A USB cable can also terminate at a switch. Check before claiming a temporary address.
-        private suspend fun chooseLocal(link: AsixUsbEthernetLink, peer: Int, occupied: Set<Int>): Int? {
+        private suspend fun chooseLocal(link: CableLink, peer: Int, occupied: Set<Int>): Int? {
             val prefix = peer and -256
             val candidates = listOf(localAddress(peer), prefix or 241, prefix or 242, prefix or 243)
             for (candidate in candidates.distinct()) {
@@ -147,7 +151,7 @@ internal class DirectEthernetConnection private constructor(
             return null
         }
 
-        private suspend fun connect(link: AsixUsbEthernetLink, local: Int, ip: Int, port: Int, mac: String, timeout: Long): DirectEthernetConnection? {
+        private suspend fun connect(link: CableLink, local: Int, ip: Int, port: Int, mac: String, timeout: Long): DirectEthernetConnection? {
             val expected = mac.takeIf { it.isNotEmpty() }?.split(':')?.map { it.toInt(16).toByte() }?.toByteArray()
             val connection = DirectEthernetConnection(link, expected)
             if (!NativeDirectTcp.start(link.mac, SecureRandom().nextInt(), local, ip, port)) {
@@ -189,9 +193,39 @@ internal class DirectEthernetConnection private constructor(
             } finally { inUse.set(false) }
         }
 
+        suspend fun openRegister(
+            manager: UsbManager, device: UsbDevice, ip: String, port: Int, expectedMac: String,
+            automatic: Boolean, progress: (RndisStage) -> Unit,
+        ): Pair<DirectEthernetConnection, CableEndpoint> {
+            val target = requireNotNull(ipv4(ip))
+            require(port in 1..65535)
+            if (!inUse.compareAndSet(false, true)) throw PrinterException(PrinterIssue.CONNECTION, "USB link busy")
+            var link: RndisUsbLink? = null
+            try {
+                progress(RndisStage.LINK)
+                link = RndisUsbLink.open(manager, device)
+                progress(RndisStage.ADDRESS)
+                val peer = findRegister(link, target, automatic)
+                if (expectedMac.isNotEmpty() && expectedMac != peer.mac)
+                    throw PrinterException(PrinterIssue.USB_MISSING, "Different RNDIS peer")
+                val local = chooseLocal(link, peer.ip, emptySet())
+                    ?: throw PrinterException(PrinterIssue.NETWORK, "No local RNDIS address")
+                progress(RndisStage.TCP)
+                val session = connect(link, local, peer.ip, port, peer.mac, 4000)
+                    ?: throw PrinterException(PrinterIssue.NETWORK, "No register TCP reply at " + dotted(peer.ip) + ":" + port)
+                return session to CableEndpoint(peer, port)
+            } catch (error: Throwable) {
+                runCatching { NativeDirectTcp.stop() }
+                runCatching { link?.close() }
+                inUse.set(false)
+                if (error is LinkageError) throw PrinterException(PrinterIssue.UNREACHABLE, "USB TCP unavailable", error)
+                throw error
+            }
+        }
+
         suspend fun open(manager: UsbManager, device: UsbDevice, profile: PrinterProfile): DirectEthernetConnection {
             if (!inUse.compareAndSet(false, true)) throw PrinterException(PrinterIssue.CONNECTION, "Ethernet adapter is busy")
-            var link: AsixUsbEthernetLink? = null
+            var link: CableLink? = null
             try {
                 link = AsixUsbEthernetLink.open(manager, device)
                 val ip = requireNotNull(ipv4(profile.address))

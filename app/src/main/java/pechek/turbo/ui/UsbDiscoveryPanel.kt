@@ -124,6 +124,8 @@ private fun UsbDeviceRow(
     var copied by remember(device) { mutableStateOf(false) }
     val description = when {
         device.cable -> tr("UGREEN CM475 · см. поиск по кабелю ниже", "UGREEN CM475 · see wired discovery below")
+        device.network == "RNDIS" -> tr("USB RNDIS · поиск ККТ Штрих-М по USB-кабелю. Только для подключённой кассы.",
+            "USB RNDIS · find Shtrih-M over USB. Use only with a directly connected register.")
         device.network != null -> tr("Сетевой интерфейс USB · ${device.network}. Для кассы в этом режиме нужен сетевой драйвер ККТ.",
             "USB network interface · ${device.network}. Cash registers in this mode require a network driver.")
         device.serialPorts > 1 -> tr("Несколько COM-портов. Автовыбор недоступен.", "Multiple COM ports. Automatic selection unavailable.")
@@ -191,11 +193,14 @@ private fun UsbDeviceRow(
         Text(if (device.allowed) tr("Проверка связи…", "Checking connection…")
             else tr("Ожидание разрешения Android…", "Waiting for Android permission…"))
     }
-    if (result.isNotEmpty()) Text(result)
+    if (result.isNotEmpty() && device.network != "RNDIS") Text(result)
     identity?.let { Text(tr("ККТ ответила · $it", "Register responded · $it")) }
-    if (device.fiscalHint || identity != null) Text(tr("Для печати фото на ККТ требуется отдельный драйвер. Доступна только диагностика.",
+    if (device.network == "RNDIS" && !device.cable) {
+        if (ambiguous && device.allowed) Text(tr("Подключите одну ККТ.", "Connect a single register."))
+        else RegisterSearch(device, model, refresh) { result = it; copied = false }
+    } else if (device.fiscalHint || identity != null) Text(tr("Для печати фото на ККТ требуется отдельный драйвер. Доступна только диагностика.",
         "Photo printing on a fiscal register requires a separate driver. Diagnostics only."))
-    if (!device.cable && (device.printer || device.serial)) {
+    if (!device.cable && device.network != "RNDIS" && (device.printer || device.serial)) {
         when {
             !device.allowed -> OutlinedButton(onClick = { check(null) }, enabled = !busy) {
                 Text(tr("Разрешить доступ USB", "Grant USB access"))

@@ -1,5 +1,6 @@
 package pechek.turbo.printer
 
+import pechek.turbo.printer.ethernet.RndisStage
 import com.dantsu.escposprinter.EscPosPrinterCommands
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -127,7 +128,9 @@ internal class PrinterManager(
     private val factory: ConnectionFactory,
     vendorDrivers: List<PrinterDriver> = emptyList(),
 ) {
-    private val drivers = (listOf(EscPosDriver(factory)) + vendorDrivers).associateBy { it.id }
+    private val register = ShtrihDriver(factory)
+    val authorizedRegister = register.authorized
+    private val drivers = (listOf(EscPosDriver(factory), register) + vendorDrivers).associateBy { it.id }
     private val channel = Mutex()
 
     private fun driver(profile: PrinterProfile) = drivers[profile.driver]
@@ -136,6 +139,18 @@ internal class PrinterManager(
     suspend fun probe(profile: PrinterProfile) = withContext(Dispatchers.IO) {
         channel.withLock { driver(profile).probe(profile) }
     }
+
+    suspend fun findRegister(
+        entry: UsbEntry, ip: String, port: Int, automatic: Boolean, progress: (RndisStage) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        channel.withLock { factory.findRegister(entry, ip, port, automatic, progress) }
+    }
+
+    suspend fun authorizeRegister(profile: PrinterProfile, password: Int) = withContext(Dispatchers.IO) {
+        channel.withLock { register.authorize(profile, password) }
+    }
+
+    suspend fun forgetRegister() = channel.withLock { register.forget() }
 
     suspend fun inspectUsb(profile: PrinterProfile) = withContext(Dispatchers.IO) {
         require(profile.transport == Transport.USB || profile.transport == Transport.USB_SERIAL)

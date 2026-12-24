@@ -16,7 +16,8 @@ internal val UsbDevice.isAsix88179A: Boolean
     get() = vendorId == 0x0b95 && productId == 0x1790 &&
         (version.substringBefore('.').toIntOrNull() ?: 0) >= 2
 
-internal interface CableLink {
+internal interface CableLink : Closeable {
+    override fun close() = Unit
     val mac: ByteArray
     fun send(frame: ByteArray)
     fun receive(timeout: Int, onFrame: (ByteArray, Int, Int) -> Unit)
@@ -32,7 +33,7 @@ internal class AsixUsbEthernetLink private constructor(
     private val output: UsbEndpoint,
     private val parameters: NcmParameters?,
     override val mac: ByteArray,
-) : Closeable, CableLink {
+) : CableLink {
     private val receiveBuffer = ByteArray(parameters?.inputSize ?: 1514)
     private var sequence = 0
 

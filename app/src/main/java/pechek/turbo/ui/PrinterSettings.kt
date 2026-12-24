@@ -126,7 +126,7 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
         issue = null
         usbIssue = null
         when (profile.transport) {
-            Transport.USB, Transport.USB_SERIAL, Transport.DIRECT_ETHERNET -> {
+            Transport.USB, Transport.USB_SERIAL, Transport.DIRECT_ETHERNET, Transport.USB_RNDIS -> {
                 awaitingUsb = profile
                 scope.launch {
                     try {
@@ -182,16 +182,21 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
     }
     config.printer?.let { active ->
         val result = probe?.takeIf { it.profile.samePrintSetup(active) }
-        val localUsb = active.transport == Transport.USB || active.transport == Transport.USB_SERIAL
+        val register = active.transport == Transport.USB_RNDIS
+        val localUsb = register || active.transport == Transport.USB || active.transport == Transport.USB_SERIAL
         val usbMatches = usb.inventory?.devices?.filter {
             if ('/' in active.address && it.allowed) it.address == active.address
             else it.address.substringBefore('/').equals(active.address.substringBefore('/'), ignoreCase = true)
         }
-        val language = if (active.transport == Transport.SUNMI) "SUNMI SDK" else "ESC/POS · " + active.capabilities.raster.label
+        val language = if (register) "Штрих-М · C5" else if (active.transport == Transport.SUNMI) "SUNMI SDK" else "ESC/POS · " + active.capabilities.raster.label
         Text("$language · ${active.paperMm} " + tr("мм", "mm") + " · ${active.dotWidth} " + tr("точек", "dots") + " · ${active.dpi} dpi")
         val status = if (active.capabilities.status == StatusProtocol.NONE) tr("без опроса", "disabled") else active.capabilities.status.name
         val cut = if (active.autoCut) tr("включена", "enabled") else tr("выключена", "disabled")
-        if (active.transport != Transport.SUNMI) Text(tr("Запрос статуса — $status · Обрезка — $cut",
+        if (register) key(active.id) {
+            Text(active.registerIp + ":" + active.port)
+            RegisterAccess(active, model) { usb.start() }
+        }
+        if (!register && active.transport != Transport.SUNMI) Text(tr("Запрос статуса — $status · Обрезка — $cut",
             "Status polling — $status · Cutting — $cut"), style = MaterialTheme.typography.bodySmall)
         if (awaitingUsb != null) Text(tr("Ожидание разрешения USB…", "Waiting for USB permission…"))
         else if (active.transport.usesUsb && usbIssue != null) Text(usbIssue!!.label(), color = MaterialTheme.colorScheme.error)
@@ -206,6 +211,7 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
                 result.running -> tr("Проверка соединения…", "Checking connection…")
                 result.issue != null -> result.issue.label()
                 result.sentTestLine -> tr("Тестовая строка передана", "Test line sent")
+                register -> tr("Касса ответила по USB", "Register responded over USB")
                 active.transport == Transport.DIRECT_ETHERNET -> tr("Устройство ответило по TCP", "Device accepted the TCP connection")
                 active.transport == Transport.SUNMI || active.capabilities.status != StatusProtocol.NONE -> tr("Принтер ответил", "Printer responded")
                 active.transport == Transport.BLE -> tr("Характеристика печати найдена", "Print characteristic found")
@@ -322,6 +328,16 @@ private fun ConnectionEditor(
     TextButton(onClick = onCancel) { Text(tr("К списку принтеров", "Back to printers")) }
     Text(if (existing) tr("Профиль принтера", "Printer profile") else tr("Новый принтер", "New printer"),
         style = MaterialTheme.typography.titleLarge)
+    if (initial.transport == Transport.USB_RNDIS) {
+        Text(initial.name + " · " + initial.registerIp + ":" + initial.port)
+        Text(tr("Чтобы изменить адрес или порт, заново найдите кассу в списке USB.", "To change IP or port, rediscover the register via USB."))
+        Toggle(tr("Обратить порядок битов C5", "Reverse C5 bit order"), profile.reverseBits) { flip ->
+            edit { it.copy(reverseBits = flip) }
+        }
+        Text(tr("Если тонкие линии на шкале разбиты на фрагменты по 8 точек, переключите порядок битов и повторите пробу.",
+            "If ruler lines break into 8-dot segments, toggle bit order and repeat the test."))
+        return
+    }
     val custom = tr("Пользовательский", "Custom")
     val unit = tr("мм", "mm")
     val only = tr("только режим ESC/POS", "ESC/POS mode only")
@@ -343,7 +359,7 @@ private fun ConnectionEditor(
         label = { Text(tr("Производитель", "Manufacturer")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(profile.model, { value -> edit { it.copy(model = value.take(72)) } },
         label = { Text(tr("Модель", "Model")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    Choice(tr("Подключение", "Transport"), Transport.entries, profile.transport, { transportNames[it.ordinal] }) { type ->
+    Choice(tr("Подключение", "Transport"), Transport.entries.filterNot { it == Transport.USB_RNDIS }, profile.transport, { transportNames[it.ordinal] }) { type ->
         template = if (type == Transport.SUNMI) Template.SUNMI else Template.CUSTOM
         edit { old ->
             when {
@@ -364,7 +380,7 @@ private fun ConnectionEditor(
             Transport.USB, Transport.USB_SERIAL -> tr("USB VID:PID[/серийный номер]", "USB VID:PID[/serial]")
             Transport.SPP, Transport.BLE -> tr("MAC-адрес", "MAC address")
             Transport.DIRECT_ETHERNET -> tr("IPv4 принтера", "Printer IPv4")
-            Transport.SUNMI -> ""
+            Transport.SUNMI, Transport.USB_RNDIS -> ""
         }) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     if (profile.transport == Transport.TCP || profile.transport == Transport.DIRECT_ETHERNET) {
         NumberInput(tr("Порт RAW", "RAW port"), profile.port, 1..65535) { value -> edit { it.copy(port = value) } }
@@ -393,7 +409,7 @@ private fun ConnectionEditor(
 @Composable
 private fun transportLabels() = listOf(tr("TCP/IP · Wi-Fi или Ethernet", "TCP/IP · Wi-Fi or Ethernet"),
     "Bluetooth Classic (SPP)", "Bluetooth Low Energy", "USB OTG", "USB Serial",
-    tr("Встроенный SUNMI", "Built-in SUNMI"), tr("Прямой Ethernet", "Direct Ethernet"))
+    tr("Встроенный SUNMI", "Built-in SUNMI"), tr("Прямой Ethernet", "Direct Ethernet"), "USB RNDIS · Штрих-М")
 
 @Composable
 internal fun PrintParameters(config: BoothSettings, model: BoothViewModel) {
@@ -413,11 +429,15 @@ internal fun PrintParameters(config: BoothSettings, model: BoothViewModel) {
                 Text(tr("SAM4S · 80 мм, 512 точек", "SAM4S · 80 mm, 512 dots"))
             }
         }
-        NumberInput(tr("Ширина бумаги, мм", "Paper width, mm"), profile.paperMm, 20..120) { value ->
-            edit { it.copy(paperMm = value) }
+        if (profile.transport == Transport.USB_RNDIS) {
+            Text(tr("Ширина по данным ККТ · ", "Width reported by register · ") + profile.dotWidth)
+        } else {
+            NumberInput(tr("Ширина бумаги, мм", "Paper width, mm"), profile.paperMm, 20..120) { value ->
+                edit { it.copy(paperMm = value) }
+            }
+            NumberInput(tr("Печатаемая ширина, точки (кратно 8)", "Printable width, dots (multiple of 8)"),
+                profile.dotWidth, 128..1024, { it % 8 == 0 }) { value -> edit { it.copy(dotWidth = value) } }
         }
-        NumberInput(tr("Печатаемая ширина, точки (кратно 8)", "Printable width, dots (multiple of 8)"),
-            profile.dotWidth, 128..1024, { it % 8 == 0 }) { value -> edit { it.copy(dotWidth = value) } }
         NumberInput(tr("Разрешение, DPI", "Resolution, DPI"), profile.dpi, 100..600) { value -> edit { it.copy(dpi = value) } }
         OutlinedButton({ edit { it.copy(sideMm = 0, rightMm = null) } }, enabled = profile.sideMm != 0 || profile.rightMargin != 0) {
             Text(tr("Фото на всю ширину", "Full-width photo"))
@@ -435,41 +455,43 @@ internal fun PrintParameters(config: BoothSettings, model: BoothViewModel) {
         NumberInput(tr("Нижнее поле, мм", "Bottom margin, mm"), profile.bottomMm, 0..20) { value -> edit { it.copy(bottomMm = value) } }
         NumberInput(tr("Протяжка, мм", "Extra feed, mm"), profile.feedMm, 0..30) { value -> edit { it.copy(feedMm = value) } }
         Choice(tr("Копий", "Copies"), listOf(1, 2, 3), profile.copies, Int::toString) { count -> edit { it.copy(copies = count) } }
-        if (profile.transport != Transport.SUNMI) Choice(tr("Растровая команда", "Raster command"), RasterMode.entries, profile.capabilities.raster, { it.label }) { mode ->
-            edit { it.copy(capabilities = it.capabilities.copy(raster = mode)) }
-        }
-        val none = tr("Нет или не подтверждён", "None or unverified")
-        val cutCommand = if (profile.transport == Transport.SUNMI) "GS V 65" else Cutter.PARTIAL.label
-        Choice(tr("Поддерживаемая команда резака", "Supported cutter command"), Cutter.entries, profile.capabilities.cutter,
-            { if (it == Cutter.NONE) none else cutCommand }) { cutter ->
-            edit { it.copy(autoCut = it.autoCut && cutter != Cutter.NONE, capabilities = it.capabilities.copy(cutter = cutter)) }
-        }
-        if (profile.capabilities.cutter != Cutter.NONE) {
-            Toggle(tr("Автоматическая обрезка", "Automatic cutting"), profile.autoCut) { value -> edit { it.copy(autoCut = value) } }
-        }
-        if (profile.transport != Transport.SUNMI) {
-            NumberInput(tr("Размер растрового блока, байты", "Raster block limit, bytes"), profile.capabilities.blockBytes, 1024..16384) { value ->
-                edit { it.copy(capabilities = it.capabilities.copy(blockBytes = value)) }
+        if (profile.transport != Transport.USB_RNDIS) {
+            if (profile.transport != Transport.SUNMI) Choice(tr("Растровая команда", "Raster command"), RasterMode.entries, profile.capabilities.raster, { it.label }) { mode ->
+                edit { it.copy(capabilities = it.capabilities.copy(raster = mode)) }
             }
-            NumberInput(tr("Пауза между блоками, мс", "Pause between blocks, ms"), profile.capabilities.pauseMs, 0..1000) { value ->
-                edit { it.copy(capabilities = it.capabilities.copy(pauseMs = value)) }
+            val none = tr("Нет или не подтверждён", "None or unverified")
+            val cutCommand = if (profile.transport == Transport.SUNMI) "GS V 65" else Cutter.PARTIAL.label
+            Choice(tr("Поддерживаемая команда резака", "Supported cutter command"), Cutter.entries, profile.capabilities.cutter,
+                { if (it == Cutter.NONE) none else cutCommand }) { cutter ->
+                edit { it.copy(autoCut = it.autoCut && cutter != Cutter.NONE, capabilities = it.capabilities.copy(cutter = cutter)) }
             }
-            Toggle(tr("Принтер поддерживает плотность GS ( K 49", "Printer supports density GS ( K 49"), profile.capabilities.densityControl) { value ->
-                edit { it.copy(capabilities = it.capabilities.copy(densityControl = value)) }
+            if (profile.capabilities.cutter != Cutter.NONE) {
+                Toggle(tr("Автоматическая обрезка", "Automatic cutting"), profile.autoCut) { value -> edit { it.copy(autoCut = value) } }
             }
-            if (profile.capabilities.densityControl) {
-                val labels = listOf(tr("Светлее", "Lighter"), tr("Как на принтере", "Printer default"), tr("Темнее", "Darker"))
-                Choice(tr("Плотность", "Density"), listOf(-1, 0, 1), profile.densityStep, { labels[it + 1] }) { level ->
-                    edit { it.copy(densityStep = level) }
+            if (profile.transport != Transport.SUNMI) {
+                NumberInput(tr("Размер растрового блока, байты", "Raster block limit, bytes"), profile.capabilities.blockBytes, 1024..16384) { value ->
+                    edit { it.copy(capabilities = it.capabilities.copy(blockBytes = value)) }
                 }
-            }
-            Toggle(tr("Принтер поддерживает скорость GS ( K 50", "Printer supports speed GS ( K 50"), profile.capabilities.speedControl) { value ->
-                edit { it.copy(capabilities = it.capabilities.copy(speedControl = value)) }
-            }
-            if (profile.capabilities.speedControl) {
-                val default = tr("Как на принтере", "Printer default")
-                Choice(tr("Скорость печати", "Print speed"), (0..5).toList(), profile.speedLevel, { if (it == 0) default else it.toString() }) { level ->
-                    edit { it.copy(speedLevel = level) }
+                NumberInput(tr("Пауза между блоками, мс", "Pause between blocks, ms"), profile.capabilities.pauseMs, 0..1000) { value ->
+                    edit { it.copy(capabilities = it.capabilities.copy(pauseMs = value)) }
+                }
+                Toggle(tr("Принтер поддерживает плотность GS ( K 49", "Printer supports density GS ( K 49"), profile.capabilities.densityControl) { value ->
+                    edit { it.copy(capabilities = it.capabilities.copy(densityControl = value)) }
+                }
+                if (profile.capabilities.densityControl) {
+                    val labels = listOf(tr("Светлее", "Lighter"), tr("Как на принтере", "Printer default"), tr("Темнее", "Darker"))
+                    Choice(tr("Плотность", "Density"), listOf(-1, 0, 1), profile.densityStep, { labels[it + 1] }) { level ->
+                        edit { it.copy(densityStep = level) }
+                    }
+                }
+                Toggle(tr("Принтер поддерживает скорость GS ( K 50", "Printer supports speed GS ( K 50"), profile.capabilities.speedControl) { value ->
+                    edit { it.copy(capabilities = it.capabilities.copy(speedControl = value)) }
+                }
+                if (profile.capabilities.speedControl) {
+                    val default = tr("Как на принтере", "Printer default")
+                    Choice(tr("Скорость печати", "Print speed"), (0..5).toList(), profile.speedLevel, { if (it == 0) default else it.toString() }) { level ->
+                        edit { it.copy(speedLevel = level) }
+                    }
                 }
             }
         }
@@ -532,7 +554,7 @@ private fun PrintCompatibility(config: BoothSettings, model: BoothViewModel) {
         TextButton(onClick = { confirm("") }) { Text(tr("Снять подтверждение", "Clear confirmation")) }
     } else if (sample != null && sample.state.delivered) {
         TextButton(onClick = { confirm(sample.id) }) { Text(tr("Да, напечатано верно", "Yes, print looks right")) }
-        Text(tr("Если пусто или печатаются символы, проверьте режим ESC/POS и растровую команду. Если обрезан край, уменьшите ширину в точках.",
+        if (profile.transport != Transport.USB_RNDIS) Text(tr("Если пусто или печатаются символы, проверьте режим ESC/POS и растровую команду. Если обрезан край, уменьшите ширину в точках.",
             "For blank output or stray characters, check ESC/POS mode and raster command. For clipping, reduce the dot width."),
             style = MaterialTheme.typography.bodySmall)
     }

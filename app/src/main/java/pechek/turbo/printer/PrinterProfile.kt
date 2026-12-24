@@ -7,9 +7,9 @@ import pechek.turbo.printer.ethernet.SAM4S_PORT
 import java.util.UUID
 
 enum class Transport {
-    TCP, SPP, BLE, USB, USB_SERIAL, SUNMI, DIRECT_ETHERNET;
+    TCP, SPP, BLE, USB, USB_SERIAL, SUNMI, DIRECT_ETHERNET, USB_RNDIS;
 
-    val usesUsb get() = this == USB || this == USB_SERIAL || this == DIRECT_ETHERNET
+    val usesUsb get() = this == USB || this == USB_SERIAL || this == DIRECT_ETHERNET || this == USB_RNDIS
 }
 enum class RasterMode(val label: String) {
     RASTER("GS v 0"), GRAPHICS("GS ( L"), COLUMN("ESC *")
@@ -55,6 +55,8 @@ data class PrinterProfile(
     val speedLevel: Int = 0,
     val peerMac: String = "",
     val capabilities: PrinterCapabilities = PrinterCapabilities(),
+    val registerIp: String = "",
+    val reverseBits: Boolean = false,
     val confirmedSample: String = "",
     val rightMm: Int? = null, // absent in legacy profiles, follows the left margin
 ) {
@@ -81,13 +83,22 @@ data class PrinterProfile(
         require(densityStep in -1..1 && speedLevel in 0..5)
         require(!capabilities.densityControl || driver == "escpos")
         require(!capabilities.speedControl || driver == "escpos")
-        require(driver == if (transport == Transport.SUNMI) "sunmi" else "escpos")
+        require(driver == when (transport) {
+            Transport.SUNMI -> "sunmi"
+            Transport.USB_RNDIS -> "shtrih"
+            else -> "escpos"
+        })
         require(baudRate in listOf(9600, 19200, 38400, 57600, 115200))
         require(!autoCut || capabilities.cutter != Cutter.NONE)
         require(capabilities.status == StatusProtocol.NONE || transport != Transport.BLE)
         when (transport) {
             Transport.SPP, Transport.BLE -> require(address.matches(Regex("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")))
             Transport.USB, Transport.USB_SERIAL -> require(address.matches(Regex("(?i)[0-9a-f]{4}:[0-9a-f]{4}(/[^/]+)?")))
+            Transport.USB_RNDIS -> {
+                require(address.matches(Regex("(?i)[0-9a-f]{4}:[0-9a-f]{4}(/[^/]+)?")))
+                require(ipv4(registerIp) != null && peerMac.matches(Regex("([0-9a-f]{2}:){5}[0-9a-f]{2}")))
+                require(model.isNotBlank() && !autoCut && capabilities == PrinterCapabilities())
+            }
             Transport.SUNMI -> require(address == "internal")
             Transport.DIRECT_ETHERNET -> require(ipv4(address) != null && (peerMac.isEmpty() || peerMac.matches(Regex("([0-9a-f]{2}:){5}[0-9a-f]{2}"))))
             Transport.TCP -> require(address.length <= 253 && address.matches(Regex("[A-Za-z0-9.:%_-]+")))
@@ -97,6 +108,7 @@ data class PrinterProfile(
     fun toJson() = JSONObject().apply {
         put("id", id); put("name", name); put("manufacturer", manufacturer); put("model", model)
         put("peerMac", peerMac); put("transport", transport.name); put("address", address); put("port", port); put("driver", driver)
+        put("registerIp", registerIp); put("reverseBits", reverseBits)
         put("confirmedSample", confirmedSample)
         put("paper", paperMm); put("width", dotWidth); put("dpi", dpi)
         put("rightMm", rightMm); put("side", sideMm); put("top", topMm); put("bottom", bottomMm); put("feed", feedMm)
@@ -114,6 +126,7 @@ data class PrinterProfile(
                 manufacturer = optString("manufacturer"), model = optString("model"),
                 peerMac = optString("peerMac"), transport = Transport.valueOf(getString("transport")), address = getString("address"),
                 port = optInt("port", 9100), driver = optString("driver", "escpos"),
+                registerIp = optString("registerIp"), reverseBits = optBoolean("reverseBits"),
                 confirmedSample = optString("confirmedSample"),
                 paperMm = optInt("paper", 58), dotWidth = optInt("width", 384), dpi = optInt("dpi", 203),
                 rightMm = if (has("rightMm")) getInt("rightMm") else null,
