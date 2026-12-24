@@ -38,7 +38,7 @@ internal suspend fun PrinterConnection.shtrih(code: Int, params: ByteArray = byt
     val error = data[1].toInt() and 255
     if (error != 0) throw PrinterException(when (error) {
         0x6b -> PrinterIssue.PAPER
-        0x4f -> PrinterIssue.PERMISSION
+        0x4f -> PrinterIssue.REGISTER_PASSWORD
         else -> PrinterIssue.UNREACHABLE
     }, "Shtrih %02X returned %02X".format(code, error))
     return data

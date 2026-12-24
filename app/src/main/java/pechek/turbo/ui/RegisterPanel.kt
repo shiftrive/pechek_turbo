@@ -24,6 +24,7 @@ private fun RndisStage.label() = when (this) {
     RndisStage.TCP -> tr("Подключение к порту кассы", "Connecting to register port")
     RndisStage.IDENTIFY -> tr("Запрос модели Штрих-М", "Reading Shtrih-M model")
     RndisStage.GRAPHICS -> tr("Проверка ширины графики", "Checking graphics width")
+    RndisStage.STATUS -> tr("Запрос состояния ККТ", "Checking register status")
     RndisStage.READY -> tr("Касса ответила", "Register responded")
 }
 
@@ -111,6 +112,7 @@ internal fun RegisterSearch(
         Text(profile.name + "\n" + profile.registerIp + ":" + profile.port + " · " + profile.dotWidth + tr(" точек", " dots"))
         if (!saved) Button(onClick = {
             saved = true
+            model.clearRegisterProbe()
             model.update { it.selectRegister(profile) }
         }) { Text(tr("Сохранить и выбрать ККТ", "Save and select register")) }
         else if (config?.printer?.let { it.peerMac == profile.peerMac && it.transport == Transport.USB_RNDIS } == true) {
@@ -130,12 +132,17 @@ internal fun BoothSettings.selectRegister(found: PrinterProfile): BoothSettings 
 }
 
 @Composable
-internal fun RegisterAccess(profile: PrinterProfile, model: BoothViewModel, refresh: () -> Unit) {
+internal fun RegisterAccess(
+    profile: PrinterProfile, model: BoothViewModel, enabled: Boolean, onBusy: (Boolean) -> Unit, refresh: () -> Unit,
+) {
+    val stageFlow = remember { MutableStateFlow(RndisStage.USB) }
+    val stage by stageFlow.collectAsStateWithLifecycle()
+    var detail by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val authorized by model.app.printer.authorizedRegister.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<PrinterIssue?>(null) }
+    var failure by remember(profile.id) { mutableStateOf<PrinterIssue?>(null) }
     val ready = authorized?.sameRegister(profile) == true
     Text(tr("USB · Штрих-М · только нефискальная графика", "USB · Shtrih-M · non-fiscal graphics only"))
     if (ready) {
@@ -152,29 +159,51 @@ internal fun RegisterAccess(profile: PrinterProfile, model: BoothViewModel, refr
             visualTransformation = PasswordVisualTransformation())
         Text(tr("Для статуса и печати. Пароль хранится только до завершения процесса приложения.",
             "For status and printing. Password stays in memory until the app process ends."), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(enabled = !busy && input.isNotBlank(), onClick = {
+        OutlinedButton(enabled = enabled && !busy && input.isNotBlank(), onClick = {
             val number = input.toIntOrNull() ?: return@OutlinedButton
             input = ""
             busy = true
+            onBusy(true)
+            stageFlow.value = RndisStage.USB
+            detail = ""
             failure = null
             scope.launch {
                 try {
                     model.app.connections.ensureUsbAccess(profile)
-                    model.app.printer.authorizeRegister(profile, number)
+                    model.app.printer.authorizeRegister(profile, number) { stageFlow.value = it }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    model.report("Register status", e)
-                    failure = (e as? PrinterException)?.issue ?: PrinterIssue.CONNECTION
+                    model.report("Register status " + stageFlow.value.name, e)
+                    // Only display protocol and transport diagnostics, never raw requests.
+                    detail = if (e is java.io.IOException) e.message.orEmpty().take(100) else e.javaClass.simpleName
+                    failure = when (e) {
+                        is PrinterException -> e.issue
+                        is SecurityException -> PrinterIssue.PERMISSION
+                        else -> PrinterIssue.CONNECTION
+                    }
                 } finally {
                     refresh()
                     busy = false
+                    onBusy(false)
                 }
             }
-        }) { Text(if (busy) tr("Проверка…", "Checking…") else tr("Проверить состояние ККТ", "Check register status")) }
+        }) { Text(if (busy) stage.label() + "…" else tr("Проверить состояние ККТ", "Check register status")) }
         failure?.let {
+            Text(stage.label() + " · " + detail, style = MaterialTheme.typography.bodySmall)
             Text(when (it) {
-                PrinterIssue.PERMISSION -> tr("Проверьте разрешение USB и пароль оператора.", "Check USB access and operator password.")
+                PrinterIssue.REGISTER_PASSWORD -> tr(
+                    "ККТ ответила 4F (79) и отклонила пароль оператора. Уточните пароль кассира у того, кто настраивал кассу.",
+                    "The register rejected the operator password, code 4F (79). Ask the register administrator for your cashier password.")
+                PrinterIssue.PERMISSION -> tr(
+                    "Нет доступа к USB. Нажмите «Подключиться» и разрешите доступ в Android. Пароль ещё не проверен.",
+                    "No USB access. Tap Connect and grant access in Android. Password has not been checked.")
+                PrinterIssue.USB_MISSING -> tr("Соединение с выбранной ККТ потеряно. Повторите поиск USB и выберите кассу.",
+                    "The selected register is unavailable. Run USB discovery and select it again.")
+                PrinterIssue.NETWORK, PrinterIssue.CONNECTION -> if (stage == RndisStage.STATUS)
+                    tr("Связь прервалась при проверке. ККТ не подтвердила результат.", "Connection lost during status check. Result unknown.")
+                else tr("Соединение прервалось до проверки пароля. Повторите поиск USB.",
+                    "Connection lost before checking the password. Run USB discovery again.")
                 PrinterIssue.OFFLINE -> tr("Касса занята или открыт чек. Печать остановлена.", "Register busy or receipt open. Printing stopped.")
                 else -> it.label()
             }, color = MaterialTheme.colorScheme.error)

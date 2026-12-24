@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import pechek.turbo.printer.ethernet.RndisStage
 
 internal data class RegisterGraphics(val stride: Int, val flags: Long) {
     val width get() = stride * 8
@@ -104,47 +105,65 @@ internal class ShtrihDriver(private val factory: ConnectionFactory) : PrinterDri
         active.value = null
     }
 
-    private suspend fun PrinterConnection.verify(profile: PrinterProfile): RegisterGraphics {
-        if (identifyShtrih() != profile.model) throw PrinterException(PrinterIssue.USB_MISSING, "Register identity changed")
-        return readGraphicsInfo().also {
-            if (it.width != profile.dotWidth) throw PrinterException(PrinterIssue.INVALID_SETTINGS, "Register width changed")
-        }
-    }
+    private suspend fun <T> useRegister(
+        profile: PrinterProfile, progress: (RndisStage) -> Unit = {},
+        operation: suspend (PrinterConnection, RegisterGraphics) -> T,
+    ) = factory.registerSession.exchange(profile, factory::registerAttached, { factory.openRegister(profile, progress) },
+        verify = { link ->
+            progress(RndisStage.IDENTIFY)
+            if (link.identifyShtrih() != profile.model)
+                throw PrinterException(PrinterIssue.USB_MISSING, "Register identity changed")
+            progress(RndisStage.GRAPHICS)
+            link.readGraphicsInfo().also {
+                if (it.width != profile.dotWidth) throw PrinterException(PrinterIssue.INVALID_SETTINGS, "Register width changed")
+            }
+        }, operation = operation)
 
-    suspend fun authorize(profile: PrinterProfile, value: Int) {
+    suspend fun authorize(profile: PrinterProfile, value: Int, progress: (RndisStage) -> Unit) {
         require(profile.transport == Transport.USB_RNDIS && value in 0..99999999)
         forget()
-        factory.open(profile).use { it.checkRegister(it.verify(profile), value) }
+        useRegister(profile, progress) { link, info ->
+            progress(RndisStage.STATUS)
+            link.checkRegister(info, value)
+        }
         operator = value
         active.value = profile
     }
 
     private fun password(profile: PrinterProfile): Int {
         val bound = active.value
-        if (bound == null || !bound.sameRegister(profile)) throw PrinterException(PrinterIssue.PERMISSION, "Register operator required")
-        return operator ?: throw PrinterException(PrinterIssue.PERMISSION, "Register operator required")
+        if (bound == null || !bound.sameRegister(profile)) throw PrinterException(PrinterIssue.REGISTER_LOGIN, "Register operator required")
+        return operator ?: throw PrinterException(PrinterIssue.REGISTER_LOGIN, "Register operator required")
     }
 
-    override suspend fun probe(profile: PrinterProfile) {
-        factory.open(profile).use {
-            val info = it.verify(profile)
-            if (active.value?.sameRegister(profile) == true) it.checkRegister(info, password(profile))
+    // Never reuse a password rejected by the register on a later job or probe.
+    private suspend fun <T> withSession(block: suspend () -> T): T {
+        try {
+            return block()
+        } catch (error: PrinterException) {
+            if (error.issue == PrinterIssue.REGISTER_PASSWORD) forget()
+            throw error
         }
     }
 
-    override suspend fun print(profile: PrinterProfile, raster: PackedRaster, beforeTransfer: suspend () -> Unit): PrintCompletion {
+    override suspend fun probe(profile: PrinterProfile) = withSession {
+        useRegister(profile) { link, info ->
+            if (active.value?.sameRegister(profile) == true) link.checkRegister(info, password(profile))
+        }
+    }
+
+    override suspend fun print(profile: PrinterProfile, raster: PackedRaster, beforeTransfer: suspend () -> Unit): PrintCompletion = withSession {
         val value = password(profile)
-        factory.open(profile).use {
-            val info = it.verify(profile)
+        useRegister(profile) { link, info ->
             require(raster.width == info.width)
             repeat(profile.copies) { copy ->
-                it.checkRegister(info, value)
+                link.checkRegister(info, value)
                 if (copy == 0) beforeTransfer()
-                it.sendRegisterRaster(info, value, profile, raster)
-                it.checkRegister(info, value, after = true)
+                link.sendRegisterRaster(info, value, profile, raster)
+                link.checkRegister(info, value, after = true)
             }
         }
-        return PrintCompletion.TRANSFERRED
+        PrintCompletion.TRANSFERRED
     }
 }
 

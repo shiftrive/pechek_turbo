@@ -251,6 +251,11 @@ internal class BoothViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun clearRegisterProbe() {
+        val previous = mutableProbe.value ?: return
+        if (!previous.running && previous.profile.transport == Transport.USB_RNDIS) mutableProbe.value = null
+    }
+
     fun probe(profile: PrinterProfile, testLine: Boolean = false) {
         if (mutableProbe.value?.running == true) return
         mutableProbe.value = ProbeResult(profile, running = true)

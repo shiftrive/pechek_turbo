@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
 
 enum class PrinterIssue {
     NO_PRINTER, BLUETOOTH_OFF, PERMISSION, USB_MISSING, NETWORK, CONNECTION, PAPER, COVER,
-    OVERHEAT, OFFLINE, UNREACHABLE, NO_FACE, IMAGE, STORAGE, OUT_OF_MEMORY, INVALID_SETTINGS, INTERRUPTED, UNKNOWN
+    OVERHEAT, OFFLINE, UNREACHABLE, NO_FACE, IMAGE, STORAGE, OUT_OF_MEMORY, INVALID_SETTINGS, INTERRUPTED, UNKNOWN, REGISTER_PASSWORD, REGISTER_LOGIN
 }
 
 class PrinterException(val issue: PrinterIssue, detail: String = issue.name, cause: Throwable? = null) :
@@ -65,6 +65,24 @@ internal fun findPrinterUsbInterface(device: UsbDevice): Pair<android.hardware.u
         }
 
 class ConnectionFactory(private val context: Context) {
+    internal val registerSession = RegisterSession()
+
+    internal fun registerAttached(id: Int): Boolean {
+        val manager = context.usb() ?: return false
+        return manager.deviceList.values.any { it.deviceId == id && manager.hasPermission(it) }
+    }
+
+    internal suspend fun openRegister(profile: PrinterProfile, progress: (RndisStage) -> Unit): Pair<Int, PrinterConnection> {
+        profile.validate()
+        require(profile.transport == Transport.USB_RNDIS)
+        progress(RndisStage.USB)
+        val (manager, device) = usbDevice(profile)
+        if (!manager.hasPermission(device)) throw PrinterException(PrinterIssue.PERMISSION)
+        val connection = DirectEthernetConnection.openRegister(manager, device, profile.registerIp, profile.port,
+            profile.peerMac, false, progress).first
+        return device.deviceId to connection
+    }
+
     fun cableAdapterId(): Int? = context.usb()?.deviceList?.values?.singleOrNull { it.isAsix88179A }?.deviceId
 
     internal suspend fun discoverCable(saved: List<PrinterProfile>): List<CableEndpoint> {
@@ -106,12 +124,7 @@ class ConnectionFactory(private val context: Context) {
             if (profile.transport == Transport.SPP) openSpp(device) else BleConnection.open(context, device)
         }
         Transport.USB, Transport.USB_SERIAL -> openUsb(profile)
-        Transport.USB_RNDIS -> {
-            profile.validate()
-            val (manager, device) = usbDevice(profile)
-            if (!manager.hasPermission(device)) throw PrinterException(PrinterIssue.PERMISSION)
-            DirectEthernetConnection.openRegister(manager, device, profile.registerIp, profile.port, profile.peerMac, false) {}.first
-        }
+        Transport.USB_RNDIS -> openRegister(profile) {}.second
         Transport.DIRECT_ETHERNET -> {
             profile.validate()
             val (manager, device) = usbDevice(profile)
@@ -162,16 +175,23 @@ class ConnectionFactory(private val context: Context) {
         } ?: throw PrinterException(PrinterIssue.USB_MISSING)
         if (!manager.hasPermission(device)) throw PrinterException(PrinterIssue.PERMISSION)
         val address = device.usbAddress(manager)
+        registerSession.drop()
         val (link, endpoint) = DirectEthernetConnection.openRegister(manager, device, ip, port, "", automatic, progress)
-        return link.use {
+        return try {
             progress(RndisStage.IDENTIFY)
-            val name = it.identifyShtrih()
+            val name = link.identifyShtrih()
             progress(RndisStage.GRAPHICS)
-            val info = it.readGraphicsInfo()
+            val info = link.readGraphicsInfo()
             PrinterProfile(name = name, model = name, manufacturer = "Штрих-М", driver = "shtrih",
                 transport = Transport.USB_RNDIS, address = address, registerIp = endpoint.address, port = port,
                 peerMac = endpoint.peer.mac, dotWidth = info.width, paperMm = if (info.width <= 384) 58 else 80)
-                .also { profile -> profile.validate() }
+                .also { profile ->
+                    profile.validate()
+                    registerSession.adopt(profile, device.deviceId, link)
+                }
+        } catch (error: Throwable) {
+            link.close()
+            throw error
         }
     }
 

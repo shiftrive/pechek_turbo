@@ -37,7 +37,7 @@ class TurboApplication : Application(), CameraXConfig.Provider {
     internal val settings by lazy { SettingsRepository(this) }
     internal val connections by lazy { ConnectionFactory(this) }
     internal val discovery by lazy { PrinterDiscovery(this) }
-    internal val printer by lazy { PrinterManager(connections, listOf(SunmiDriver(this))) }
+    internal val printer by lazy { PrinterManager(connections, listOf(SunmiDriver(this)), scope) }
     internal val renderer by lazy { PrintRenderer(this) }
     internal val diagnostics by lazy { Diagnostics(File(noBackupFilesDir, "diagnostics.log")) }
     internal val queue by lazy { PrintJobManager(File(noBackupFilesDir, "print-queue"), printer, renderer, diagnostics, scope) }

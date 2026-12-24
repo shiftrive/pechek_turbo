@@ -2,6 +2,10 @@ package pechek.turbo.printer
 
 import pechek.turbo.printer.ethernet.RndisStage
 import com.dantsu.escposprinter.EscPosPrinterCommands
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import pechek.turbo.printer.ethernet.DirectEthernetConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -127,54 +131,78 @@ internal fun imageCommands(raster: PackedRaster, capabilities: PrinterCapabiliti
 internal class PrinterManager(
     private val factory: ConnectionFactory,
     vendorDrivers: List<PrinterDriver> = emptyList(),
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO),
 ) {
     private val register = ShtrihDriver(factory)
     val authorizedRegister = register.authorized
     private val drivers = (listOf(EscPosDriver(factory), register) + vendorDrivers).associateBy { it.id }
     private val channel = Mutex()
 
+    private var maintenance: Job? = null
+
+    private suspend fun <T> serialized(registerLink: Boolean = false, block: suspend () -> T): T = channel.withLock {
+        val session = factory.registerSession
+        if (!registerLink) session.drop()
+        try {
+            block()
+        } finally {
+            // The embedded TCP stack needs to process FIN/ACK and RNDIS keepalives between actions.
+            // Schedule after releasing a transaction, never read concurrently with Shtrih.
+            maintenance?.cancel()
+            if (session.connected) maintenance = scope.launch(Dispatchers.IO) {
+                do {
+                    delay(400)
+                    val connected = channel.withLock {
+                        session.idle(factory::registerAttached) { (it as DirectEthernetConnection).maintainRegister() }
+                        session.connected
+                    }
+                } while (connected)
+            }
+        }
+    }
+
     private fun driver(profile: PrinterProfile) = drivers[profile.driver]
         ?: throw PrinterException(PrinterIssue.UNREACHABLE, "Driver '${profile.driver}' unavailable")
 
     suspend fun probe(profile: PrinterProfile) = withContext(Dispatchers.IO) {
-        channel.withLock { driver(profile).probe(profile) }
+        serialized(profile.transport == Transport.USB_RNDIS) { driver(profile).probe(profile) }
     }
 
     suspend fun findRegister(
         entry: UsbEntry, ip: String, port: Int, automatic: Boolean, progress: (RndisStage) -> Unit,
     ) = withContext(Dispatchers.IO) {
-        channel.withLock { factory.findRegister(entry, ip, port, automatic, progress) }
+        serialized(true) { factory.findRegister(entry, ip, port, automatic, progress) }
     }
 
-    suspend fun authorizeRegister(profile: PrinterProfile, password: Int) = withContext(Dispatchers.IO) {
-        channel.withLock { register.authorize(profile, password) }
+    suspend fun authorizeRegister(profile: PrinterProfile, password: Int, progress: (RndisStage) -> Unit) = withContext(Dispatchers.IO) {
+        serialized(true) { register.authorize(profile, password, progress) }
     }
 
     suspend fun forgetRegister() = channel.withLock { register.forget() }
 
     suspend fun inspectUsb(profile: PrinterProfile) = withContext(Dispatchers.IO) {
         require(profile.transport == Transport.USB || profile.transport == Transport.USB_SERIAL)
-        channel.withLock { factory.openUsb(profile).use { (it as? UsbPrinterConnection)?.identity() } }
+        serialized { factory.openUsb(profile).use { (it as? UsbPrinterConnection)?.identity() } }
     }
 
     suspend fun identifyCashRegister(profile: PrinterProfile) = withContext(Dispatchers.IO) {
         require(profile.transport == Transport.USB_SERIAL)
-        channel.withLock { factory.openUsb(profile, shtrih = true).use { it.identifyShtrih() } }
+        serialized { factory.openUsb(profile, shtrih = true).use { it.identifyShtrih() } }
     }
 
     suspend fun discoverCable(saved: List<PrinterProfile>) = withContext(Dispatchers.IO) {
-        channel.withLock { factory.discoverCable(saved.filter { it.transport == Transport.DIRECT_ETHERNET }) }
+        serialized { factory.discoverCable(saved.filter { it.transport == Transport.DIRECT_ETHERNET }) }
     }
 
     suspend fun testDirectEthernet(profile: PrinterProfile) = withContext(Dispatchers.IO) {
         require(profile.transport == Transport.DIRECT_ETHERNET)
-        channel.withLock {
+        serialized {
             factory.open(profile).use { it.write("Ethernet print test\n".toByteArray(Charsets.US_ASCII)) }
         }
     }
 
     suspend fun print(profile: PrinterProfile, raster: PackedRaster, beforeTransfer: suspend () -> Unit): PrintCompletion =
         withContext(Dispatchers.IO) {
-            channel.withLock { driver(profile).print(profile, raster, beforeTransfer) }
+            serialized(profile.transport == Transport.USB_RNDIS) { driver(profile).print(profile, raster, beforeTransfer) }
         }
 }

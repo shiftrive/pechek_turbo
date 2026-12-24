@@ -40,6 +40,8 @@ internal fun JobState.label(): String = when (this) {
 internal fun PrinterIssue.label(): String = when (this) {
     PrinterIssue.NO_PRINTER -> tr("Принтер не выбран", "No printer selected")
     PrinterIssue.BLUETOOTH_OFF -> tr("Bluetooth выключен", "Bluetooth is off")
+    PrinterIssue.REGISTER_PASSWORD -> tr("Касса отклонила пароль оператора", "Register rejected the operator password")
+    PrinterIssue.REGISTER_LOGIN -> tr("Требуется вход оператора ККТ", "Register operator sign-in required")
     PrinterIssue.PERMISSION -> tr("Требуется доступ к принтеру", "Printer permission required")
     PrinterIssue.USB_MISSING -> tr("USB-принтер отключён или не определён", "USB printer disconnected or ambiguous")
     PrinterIssue.NETWORK -> tr("Сетевой принтер недоступен", "Network printer unavailable")

@@ -8,7 +8,7 @@ import pechek.turbo.printer.PrinterIssue
 internal const val RETAIL_IP = "192.168.137.111"
 internal const val RETAIL_PORT = 7778
 
-internal enum class RndisStage { USB, LINK, ADDRESS, TCP, IDENTIFY, GRAPHICS, READY }
+internal enum class RndisStage { USB, LINK, ADDRESS, TCP, IDENTIFY, GRAPHICS, STATUS, READY }
 
 internal suspend fun findRegister(link: CableLink, preferred: Int, automatic: Boolean): CablePeer {
     val found = linkedSetOf<CablePeer>()

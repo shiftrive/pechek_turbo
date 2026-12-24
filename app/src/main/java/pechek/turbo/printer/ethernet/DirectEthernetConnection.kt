@@ -89,12 +89,19 @@ internal class DirectEthernetConnection private constructor(
         }
     }
 
-    private suspend fun pump() {
+    suspend fun maintainRegister() {
+        check(usbLink is RndisUsbLink)
+        checkActive()
+        pump(5)
+        checkActive()
+    }
+
+    private suspend fun pump(timeout: Int = 40) {
         if (usbLink is RndisUsbLink) usbLink.keepAlive()
         try {
             NativeDirectTcp.tick()
             sendFrames()
-            usbLink.receive(40) { data, offset, length ->
+            usbLink.receive(timeout) { data, offset, length ->
                 if (peerMac != null && peerMac.indices.any { peerMac[it] != data[offset + 6 + it] }) return@receive
                 if (NativeDirectTcp.receiveFrame(data, offset, length) < 0) disconnected()
             }

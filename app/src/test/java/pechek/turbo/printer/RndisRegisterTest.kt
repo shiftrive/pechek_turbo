@@ -126,6 +126,16 @@ class RndisRegisterTest {
         assertEquals(1, fake.commands[3][8].toInt())
     }
 
+    @Test fun statusRejectIsDistinctFromUsbAccessAndDoesNotRetry() = runBlocking {
+        val fake = Register(byteArrayOf(16, 0x4f))
+        val failure = runCatching { fake.checkRegister(RegisterGraphics(64, 0), 731564) }
+            .exceptionOrNull() as PrinterException
+        assertEquals(PrinterIssue.REGISTER_PASSWORD, failure.issue)
+        assertEquals("Shtrih 10 returned 4F", failure.message)
+        assertEquals(1, fake.commands.size)
+        assertArrayEquals(byteArrayOf(16, 0xac.toByte(), 0x29, 0x0b, 0), fake.commands.single())
+    }
+
     @Test fun noGraphicsWhenRegisterNotReady() = runBlocking {
         for (reply in listOf(status(mode = 8), status(sub = 2), byteArrayOf(16, 79), status(sub = 5))) {
             val fake = Register(reply)

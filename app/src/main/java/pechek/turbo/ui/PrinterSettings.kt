@@ -69,6 +69,8 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
     var issue by remember { mutableStateOf<PrinterIssue?>(null) }
     var onGranted by remember { mutableStateOf<(() -> Unit)?>(null) }
     var usbIssue by remember(usb.inventory) { mutableStateOf<PrinterIssue?>(null) }
+    var registerBusy by remember(config.activeId) { mutableStateOf(false) }
+    var registerChecks by remember { mutableStateOf(0) }
     var awaitingUsb by remember { mutableStateOf<PrinterProfile?>(null) }
     var editor by remember { mutableStateOf<PrinterProfile?>(null) }
     var deleting by remember { mutableStateOf<PrinterProfile?>(null) }
@@ -122,7 +124,8 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
     }
 
     fun connect(profile: PrinterProfile) {
-        if (awaitingUsb != null) return
+        if (awaitingUsb != null || registerBusy) return
+        if (profile.transport == Transport.USB_RNDIS) registerChecks++
         issue = null
         usbIssue = null
         when (profile.transport) {
@@ -192,9 +195,16 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
         Text("$language · ${active.paperMm} " + tr("мм", "mm") + " · ${active.dotWidth} " + tr("точек", "dots") + " · ${active.dpi} dpi")
         val status = if (active.capabilities.status == StatusProtocol.NONE) tr("без опроса", "disabled") else active.capabilities.status.name
         val cut = if (active.autoCut) tr("включена", "enabled") else tr("выключена", "disabled")
-        if (register) key(active.id) {
+        if (register) key(active.id, registerChecks) {
             Text(active.registerIp + ":" + active.port)
-            RegisterAccess(active, model) { usb.start() }
+            RegisterAccess(active, model, enabled = awaitingUsb == null && probe?.running != true,
+                onBusy = { busy ->
+                    registerBusy = busy
+                    if (busy) {
+                        usbIssue = null
+                        model.clearRegisterProbe()
+                    }
+                }) { usb.start() }
         }
         if (!register && active.transport != Transport.SUNMI) Text(tr("Запрос статуса — $status · Обрезка — $cut",
             "Status polling — $status · Cutting — $cut"), style = MaterialTheme.typography.bodySmall)
@@ -220,7 +230,7 @@ internal fun PrinterSettings(config: BoothSettings, model: BoothViewModel) {
             }, style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { connect(active) }, enabled = result?.running != true && search == null && awaitingUsb == null) {
+            OutlinedButton(onClick = { connect(active) }, enabled = !registerBusy && result?.running != true && search == null && awaitingUsb == null) {
                 Text(tr("Подключиться", "Connect"))
             }
             TextButton(onClick = { deleting = active }) { Text(tr("Удалить профиль", "Delete profile")) }
