@@ -3,8 +3,8 @@ package pechek.turbo.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
-import pechek.turbo.settings.SLOT_COUNT
-import pechek.turbo.settings.StyleSlot
+import pechek.core.settings.SLOT_COUNT
+import pechek.core.settings.StyleSlot
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -66,10 +66,10 @@ import kotlinx.coroutines.withContext
 import pechek.turbo.receipt.composeTicket
 import pechek.turbo.receipt.ReceiptLayout
 import pechek.turbo.printer.printSpec
-import pechek.turbo.imageprocessing.Raster
-import pechek.turbo.imageprocessing.AsciiAlphabet
-import pechek.turbo.imageprocessing.DitherAlgorithm
-import pechek.turbo.imageprocessing.PrintPreset
+import pechek.core.imageprocessing.Raster
+import pechek.core.imageprocessing.AsciiAlphabet
+import pechek.core.imageprocessing.DitherAlgorithm
+import pechek.core.imageprocessing.PrintPreset
 import pechek.turbo.printer.PrintJob
 import pechek.turbo.printer.PrinterIssue
 import pechek.turbo.printer.PrinterProfile
@@ -78,8 +78,8 @@ import pechek.turbo.settings.AppTheme
 import pechek.turbo.settings.BoothSettings
 import pechek.turbo.settings.CaptureResolution
 import pechek.turbo.settings.PhotoAspect
-import pechek.turbo.settings.StyleSettings
-import pechek.turbo.storage.BitmapCodec
+import pechek.core.settings.StyleSettings
+import pechek.core.storage.BitmapCodec
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale

@@ -12,7 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import pechek.turbo.receiptrenderer.PrintSpec
+import pechek.core.receiptrenderer.PrintSpec
 
 @Composable
 internal fun PhotoFrame(spec: PrintSpec, showPaper: Boolean, content: @Composable () -> Unit) {

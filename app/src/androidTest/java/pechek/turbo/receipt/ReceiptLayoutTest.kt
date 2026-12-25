@@ -5,9 +5,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import pechek.turbo.imageprocessing.ImageProcessor.BLACK
-import pechek.turbo.imageprocessing.ImageProcessor.WHITE
-import pechek.turbo.imageprocessing.Raster
+import pechek.core.imageprocessing.ImageProcessor.BLACK
+import pechek.core.imageprocessing.ImageProcessor.WHITE
+import pechek.core.imageprocessing.Raster
 import pechek.turbo.printer.PrinterProfile
 import pechek.turbo.printer.printSpec
 import pechek.turbo.settings.BoothSettings

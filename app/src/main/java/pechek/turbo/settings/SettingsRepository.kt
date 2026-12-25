@@ -13,15 +13,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import pechek.turbo.receipt.ReceiptLayout
 import pechek.turbo.receipt.FortuneBank
-import pechek.turbo.poster.PosterSettings
-import pechek.turbo.poster.readPoster
-import pechek.turbo.poster.toJson
+import pechek.core.settings.StyleCollection
+import pechek.core.settings.StyleSettings
+import pechek.core.settings.StyleSlot
 import org.json.JSONArray
 import org.json.JSONObject
-import pechek.turbo.imageprocessing.AsciiAlphabet
-import pechek.turbo.imageprocessing.DitherAlgorithm
-import pechek.turbo.imageprocessing.PrintPreset
-import pechek.turbo.imageprocessing.ProcessingSettings
+import pechek.core.imageprocessing.PrintPreset
 import pechek.turbo.printer.PrinterProfile
 import java.io.IOException
 
@@ -44,50 +41,6 @@ data class CameraSettings(
     val printPreview: Boolean = false,
 )
 
-data class StyleSettings(
-    val filter: ProcessingSettings,
-    val invert: Boolean = false,
-    val fontDots: Int = 18,
-    val gapDots: Int = 5,
-    val poster: PosterSettings = PosterSettings(),
-) {
-    fun toJson() = JSONObject().apply {
-        put("brightness", filter.brightness.toDouble()); put("contrast", filter.contrast.toDouble())
-        put("gamma", filter.gamma.toDouble()); put("threshold", filter.threshold.toDouble())
-        if (filter.algorithm == DitherAlgorithm.ASCII) {
-            put("asciiScale", filter.asciiScale)
-            put("asciiContours", filter.asciiContours.toDouble())
-            put("asciiAlphabet", filter.asciiAlphabet.name)
-        }
-        if (poster != PosterSettings()) put("poster", poster.toJson())
-        put("invert", invert)
-        put("font", fontDots); put("gap", gapDots)
-    }
-
-    companion object {
-        fun fromJson(json: JSONObject, preset: PrintPreset) = with(json) {
-            val defaults = preset.defaults
-            StyleSettings(
-                defaults.copy(
-                    asciiScale = optInt("asciiScale", defaults.asciiScale).coerceIn(1, 3),
-                    asciiContours = optDouble("asciiContours", defaults.asciiContours.toDouble()).toFloat().coerceIn(0f, 2f),
-                    asciiAlphabet = AsciiAlphabet.entries.find { it.name == optString("asciiAlphabet") } ?: defaults.asciiAlphabet,
-                    brightness = optDouble("brightness", defaults.brightness.toDouble()).toFloat(),
-                    contrast = optDouble("contrast", defaults.contrast.toDouble()).toFloat(),
-                    gamma = optDouble("gamma", defaults.gamma.toDouble()).toFloat(),
-                    threshold = optDouble("threshold", defaults.threshold.toDouble()).toFloat(),
-                ),
-                optBoolean("invert"), optInt("font", 18).coerceIn(10, 36), optInt("gap", 5).coerceIn(0, 24),
-                readPoster(optJSONObject("poster")),
-            )
-        }
-    }
-}
-
-data class StyleSlot(val preset: PrintPreset, val style: StyleSettings)
-
-const val SLOT_COUNT = 15
-
 data class BoothSettings(
     val preset: PrintPreset = PrintPreset.RECEIPT,
     val styles: Map<PrintPreset, StyleSettings> = emptyMap(),
@@ -103,18 +56,15 @@ data class BoothSettings(
     val useNewYear: Boolean = false,
 ) {
     val activeFortunes get() = if (useNewYear) FortuneBank.newYear else fortunes
-    val style get() = styles[preset] ?: StyleSettings(preset.defaults)
+    private val collection get() = StyleCollection(preset, styles, slots, activeSlot)
+    val style get() = collection.style
     val printer get() = profiles.find { it.id == activeId }
 
-    fun saveSlot(index: Int): BoothSettings {
-        require(index in 1..SLOT_COUNT)
-        return copy(slots = slots + (index to StyleSlot(preset, style)), activeSlot = index)
-    }
-
-    fun applySlot(index: Int): BoothSettings {
-        val slot = slots[index] ?: return this
-        return copy(preset = slot.preset, styles = styles + (slot.preset to slot.style), activeSlot = index)
-    }
+    private fun withStyles(value: StyleCollection) = copy(
+        preset = value.preset, styles = value.styles, slots = value.slots, activeSlot = value.activeSlot,
+    )
+    fun saveSlot(index: Int) = withStyles(collection.saveSlot(index))
+    fun applySlot(index: Int) = withStyles(collection.applySlot(index))
 
     fun saveProfile(profile: PrinterProfile): BoothSettings {
         profile.validate()
@@ -134,12 +84,7 @@ data class BoothSettings(
     private fun toJson() = JSONObject().apply {
         put("receipt", receipt.json()); put("fortunes", fortunes.json())
         put("newYear", useNewYear)
-        put("selectedSlot", activeSlot)
-        put("slots", JSONObject().apply {
-            slots.forEach { (index, slot) -> put(index.toString(), slot.style.toJson().put("preset", slot.preset.id)) }
-        })
-        put("preset", preset.id)
-        put("styles", JSONObject().apply { styles.forEach { (preset, style) -> put(preset.id, style.toJson()) } })
+        collection.writeInto(this)
         put("profiles", JSONArray().apply { profiles.forEach { put(it.toJson()) } })
         put("active", activeId)
         put("camera", JSONObject().apply {
@@ -155,25 +100,15 @@ data class BoothSettings(
     companion object {
         internal fun decode(value: String?): BoothSettings {
             val json = runCatching { JSONObject(value ?: "{}") }.getOrElse { JSONObject() }
-            val styles = json.optJSONObject("styles")
+            val collection = StyleCollection.read(json)
             val profiles = json.optJSONArray("profiles") ?: JSONArray()
             val camera = json.optJSONObject("camera") ?: JSONObject()
-            val saved = json.optJSONObject("slots")
-            val slots = (1..SLOT_COUNT).mapNotNull { index ->
-                val data = saved?.optJSONObject(index.toString()) ?: return@mapNotNull null
-                val preset = PrintPreset.entries.find { it.id == data.optString("preset") } ?: return@mapNotNull null
-                runCatching { index to StyleSlot(preset, StyleSettings.fromJson(data, preset)) }.getOrNull()
-            }.toMap()
             return BoothSettings(
                 useNewYear = json.optBoolean("newYear"),
-                slots = slots, activeSlot = json.optInt("selectedSlot").takeIf { it in slots },
+                slots = collection.slots, activeSlot = collection.activeSlot,
                 receipt = ReceiptLayout.read(json.optJSONObject("receipt")),
                 fortunes = FortuneBank.read(json.optJSONObject("fortunes")),
-                preset = PrintPreset.fromId(json.optString("preset")),
-                styles = PrintPreset.entries.mapNotNull { preset ->
-                    val entry = styles?.optJSONObject(preset.id) ?: return@mapNotNull null
-                    runCatching { preset to StyleSettings.fromJson(entry, preset) }.getOrNull()
-                }.toMap(),
+                preset = collection.preset, styles = collection.styles,
                 profiles = (0 until profiles.length()).mapNotNull { index ->
                     runCatching { PrinterProfile.fromJson(profiles.getJSONObject(index)) }.getOrNull()
                 },

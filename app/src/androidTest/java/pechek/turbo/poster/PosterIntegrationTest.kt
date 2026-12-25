@@ -1,11 +1,13 @@
 package pechek.turbo.poster
 
+import pechek.core.settings.StyleSettings
+import pechek.core.poster.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import pechek.turbo.imageprocessing.PrintPreset
+import pechek.core.imageprocessing.PrintPreset
 import pechek.turbo.printer.*
 import pechek.turbo.settings.*
 

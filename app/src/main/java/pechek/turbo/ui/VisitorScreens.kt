@@ -50,9 +50,9 @@ import pechek.turbo.printer.PrinterIssue
 import kotlinx.coroutines.ensureActive
 import pechek.turbo.printer.PrinterProfile
 import pechek.turbo.printer.printSpec
-import pechek.turbo.printer.renderPrintPhoto
+import pechek.core.renderPrintPhoto
 import pechek.turbo.settings.BoothSettings
-import pechek.turbo.storage.BitmapCodec
+import pechek.core.storage.BitmapCodec
 
 @Composable
 internal fun VisitorButton(symbol: Symbol, label: String, primary: Boolean, enabled: Boolean = true, onClick: () -> Unit) {

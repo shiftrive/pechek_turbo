@@ -1,10 +1,11 @@
 package pechek.turbo.printer
 
+import pechek.core.settings.StyleSettings
 import org.junit.Assert.*
 import org.junit.Test
-import pechek.turbo.imageprocessing.ImageProcessor
-import pechek.turbo.imageprocessing.PrintPreset
-import pechek.turbo.imageprocessing.Raster
+import pechek.core.imageprocessing.ImageProcessor
+import pechek.core.imageprocessing.PrintPreset
+import pechek.core.imageprocessing.Raster
 import pechek.turbo.printer.ethernet.*
 import pechek.turbo.settings.*
 

@@ -1,7 +1,7 @@
 package pechek.turbo.printer
 
-import pechek.turbo.imageprocessing.ImageProcessor
-import pechek.turbo.imageprocessing.Raster
+import pechek.core.imageprocessing.ImageProcessor
+import pechek.core.imageprocessing.Raster
 
 // The top ruler spans the entire configured print head. The lower bar shows the photo area.
 // Draw straight into the dot grid so the test is independent of every style and receipt setting.
