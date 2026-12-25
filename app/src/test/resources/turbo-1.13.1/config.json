@@ -1,0 +1,421 @@
+{
+  "newYear": false,
+  "slots": {
+    "11": {
+      "brightness": 0.6875,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "asciiScale": 3,
+      "asciiContours": 1.75,
+      "threshold": 107,
+      "preset": "ascii",
+      "asciiAlphabet": "PUNCTUATION",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "12": {
+      "brightness": 0.75,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "asciiScale": 3,
+      "asciiContours": 1.75,
+      "threshold": 107,
+      "preset": "ascii",
+      "asciiAlphabet": "PUNCTUATION",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "13": {
+      "brightness": 0.8125,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "asciiScale": 3,
+      "asciiContours": 1.75,
+      "threshold": 107,
+      "preset": "ascii",
+      "asciiAlphabet": "PUNCTUATION",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "14": {
+      "brightness": 0.875,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "asciiScale": 3,
+      "asciiContours": 1.75,
+      "threshold": 107,
+      "preset": "ascii",
+      "asciiAlphabet": "PUNCTUATION",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "15": {
+      "brightness": 0.25,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 109,
+      "preset": "poster",
+      "poster": {
+        "brush": 29,
+        "shadow": 11,
+        "wear": 14,
+        "source": "CUSTOM",
+        "title": "В декабре",
+        "layout": "COVER",
+        "outline": 7,
+        "size": 65,
+        "heads": true,
+        "position": 31,
+        "pitch": 4,
+        "lines": [],
+        "font": "MONTSERRAT",
+        "height": 44
+      },
+      "gamma": 1.5,
+      "font": 18
+    },
+    "1": {
+      "brightness": -0.25,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 101,
+      "preset": "receipt",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "2": {
+      "brightness": -0.1875,
+      "invert": false,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 102,
+      "preset": "soft",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "3": {
+      "brightness": -0.125,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 103,
+      "preset": "retro",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "4": {
+      "brightness": -0.0625,
+      "invert": false,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 104,
+      "preset": "raster",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "5": {
+      "brightness": 0,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 105,
+      "preset": "coarse",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "6": {
+      "brightness": 0.0625,
+      "invert": false,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 106,
+      "preset": "graphic",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "7": {
+      "brightness": 0.125,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "asciiScale": 3,
+      "asciiContours": 1.75,
+      "threshold": 107,
+      "preset": "ascii",
+      "asciiAlphabet": "PUNCTUATION",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "8": {
+      "brightness": 0.1875,
+      "invert": false,
+      "contrast": 1.25,
+      "gap": 9,
+      "threshold": 108,
+      "preset": "newspaper",
+      "gamma": 1.5,
+      "font": 24
+    },
+    "9": {
+      "brightness": 0.25,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 109,
+      "preset": "poster",
+      "poster": {
+        "brush": 29,
+        "shadow": 11,
+        "wear": 14,
+        "source": "FILE",
+        "title": "Старое название",
+        "layout": "RANDOM",
+        "outline": 7,
+        "size": 65,
+        "heads": true,
+        "position": 31,
+        "pitch": 4,
+        "lines": [
+          "БАЙКАЛ",
+          "НОВЫЙ ГОД",
+          "УРИЦКОГО"
+        ],
+        "font": "MONTSERRAT",
+        "height": 44
+      },
+      "gamma": 1.5,
+      "font": 18
+    },
+    "10": {
+      "brightness": 0.625,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "asciiScale": 3,
+      "asciiContours": 1.75,
+      "threshold": 107,
+      "preset": "ascii",
+      "asciiAlphabet": "PUNCTUATION",
+      "gamma": 1.5,
+      "font": 18
+    }
+  },
+  "selectedSlot": 9,
+  "profiles": [{
+    "cut": false,
+    "registerCutFeedLines": 4,
+    "registerCut": "PARTIAL",
+    "cutter": "NONE",
+    "speed": 0,
+    "manufacturer": "",
+    "rightMm": 3,
+    "copies": 2,
+    "paper": 80,
+    "top": 3,
+    "confirmedSample": "",
+    "model": "РИТЕЙЛ-01ФМ",
+    "peerMac": "02:00:00:00:00:01",
+    "block": 4096,
+    "id": "test-register",
+    "dpi": 203,
+    "baud": 9600,
+    "registerIp": "192.168.137.111",
+    "side": 1,
+    "address": "18d1:4ee4",
+    "useGraphics512": true,
+    "density": 0,
+    "bottom": 5,
+    "raster": "RASTER",
+    "transport": "USB_RNDIS",
+    "speedControl": false,
+    "reverseBits": true,
+    "pause": 50,
+    "densityControl": false,
+    "feed": 3,
+    "driver": "shtrih",
+    "port": 7778,
+    "name": "ККТ",
+    "width": 512,
+    "status": "NONE"
+  }],
+  "active": "test-register",
+  "receipt": {
+    "fortuneStyle": {
+      "left": 0,
+      "bottom": 0,
+      "upper": false,
+      "lineGap": 0,
+      "bold": true,
+      "right": 0,
+      "align": "CENTER",
+      "italic": false,
+      "font": "MONTSERRAT",
+      "frame": "LINES"
+    },
+    "showLogo": true,
+    "fortune": true,
+    "textMm": 4,
+    "gap": 3,
+    "logo": "ROKKOLI",
+    "rokkoli": {
+      "top": 2,
+      "left": 0,
+      "bottom": 2,
+      "width": 85,
+      "right": 0,
+      "align": "CENTER"
+    },
+    "penny": {
+      "top": 2,
+      "left": 0,
+      "bottom": 2,
+      "width": 45,
+      "right": 0,
+      "align": "CENTER"
+    },
+    "enabled": true,
+    "space": {
+      "top": 2,
+      "left": 0,
+      "bottom": 2,
+      "width": 65,
+      "right": 0,
+      "align": "CENTER"
+    },
+    "order": [
+      "PHOTO",
+      "LOGO",
+      "FORTUNE"
+    ]
+  },
+  "styles": {
+    "newspaper": {
+      "brightness": 0.1875,
+      "invert": false,
+      "contrast": 1.25,
+      "gap": 9,
+      "threshold": 108,
+      "gamma": 1.5,
+      "font": 24
+    },
+    "coarse": {
+      "brightness": 0,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 105,
+      "gamma": 1.5,
+      "font": 18
+    },
+    "retro": {
+      "brightness": -0.125,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 103,
+      "gamma": 1.5,
+      "font": 18
+    },
+    "raster": {
+      "brightness": -0.0625,
+      "invert": false,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 104,
+      "gamma": 1.5,
+      "font": 18
+    },
+    "receipt": {
+      "brightness": -0.25,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 101,
+      "gamma": 1.5,
+      "font": 18
+    },
+    "graphic": {
+      "brightness": 0.0625,
+      "invert": false,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 106,
+      "gamma": 1.5,
+      "font": 18
+    },
+    "ascii": {
+      "brightness": 0.125,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "asciiScale": 3,
+      "asciiContours": 1.75,
+      "threshold": 107,
+      "asciiAlphabet": "PUNCTUATION",
+      "gamma": 1.5,
+      "font": 18
+    },
+    "poster": {
+      "brightness": 0.25,
+      "invert": true,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 109,
+      "poster": {
+        "brush": 29,
+        "shadow": 11,
+        "wear": 14,
+        "source": "FILE",
+        "title": "Старое название",
+        "layout": "RANDOM",
+        "outline": 7,
+        "size": 65,
+        "heads": true,
+        "position": 31,
+        "pitch": 4,
+        "lines": [
+          "БАЙКАЛ",
+          "НОВЫЙ ГОД",
+          "УРИЦКОГО"
+        ],
+        "font": "MONTSERRAT",
+        "height": 44
+      },
+      "gamma": 1.5,
+      "font": 18
+    },
+    "soft": {
+      "brightness": -0.1875,
+      "invert": false,
+      "contrast": 1.25,
+      "gap": 5,
+      "threshold": 102,
+      "gamma": 1.5,
+      "font": 18
+    }
+  },
+  "language": "RUSSIAN",
+  "theme": "LIGHT",
+  "preset": "poster",
+  "camera": {
+    "timer": 5,
+    "previewMirror": true,
+    "aspect": "WIDE",
+    "printPreview": true,
+    "resolution": "HIGH",
+    "photoMirror": false
+  },
+  "fortunes": {
+    "name": "тест.txt",
+    "lines": [
+      "Дальняя дорога",
+      "Будет снег"
+    ]
+  }
+}

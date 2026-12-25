@@ -2,7 +2,7 @@ package pechek.turbo.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
-import pechek.turbo.imageprocessing.PrintPreset
+import pechek.core.imageprocessing.PrintPreset
 import pechek.turbo.printer.JobState
 import pechek.turbo.printer.PrinterIssue
 

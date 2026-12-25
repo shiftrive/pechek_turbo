@@ -22,10 +22,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import pechek.turbo.poster.HeadlineSource
-import pechek.turbo.poster.PosterFont
-import pechek.turbo.poster.PosterLayout
-import pechek.turbo.poster.PosterSettings
+import pechek.core.poster.HeadlineSource
+import pechek.core.poster.PosterFont
+import pechek.core.poster.PosterLayout
+import pechek.core.poster.PosterSettings
 import pechek.turbo.receipt.FortuneBank
 import kotlin.math.roundToInt
 

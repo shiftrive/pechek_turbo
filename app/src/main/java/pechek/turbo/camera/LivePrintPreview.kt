@@ -13,11 +13,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import pechek.turbo.imageprocessing.Raster
-import pechek.turbo.printer.renderPrintPhoto
-import pechek.turbo.receiptrenderer.PrintSpec
+import pechek.core.imageprocessing.Raster
+import pechek.core.renderPrintPhoto
+import pechek.core.receiptrenderer.PrintSpec
 import pechek.turbo.settings.BoothSettings
-import pechek.turbo.storage.BitmapCodec
+import pechek.core.storage.BitmapCodec
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean

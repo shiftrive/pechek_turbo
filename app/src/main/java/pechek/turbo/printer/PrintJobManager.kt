@@ -13,10 +13,10 @@ import kotlinx.coroutines.withContext
 import pechek.turbo.receipt.MAX_TICKET_ROWS
 import pechek.turbo.receipt.ReceiptLayout
 import org.json.JSONObject
-import pechek.turbo.imageprocessing.PrintPreset
+import pechek.core.imageprocessing.PrintPreset
 import pechek.turbo.settings.BoothSettings
 import pechek.turbo.settings.PhotoAspect
-import pechek.turbo.settings.StyleSettings
+import pechek.core.settings.StyleSettings
 import pechek.turbo.storage.syncDirectory
 import pechek.turbo.storage.writeAtomic
 import java.io.DataInputStream
@@ -191,7 +191,7 @@ internal class PrintJobManager(
         val active = settings.printer ?: throw PrinterException(PrinterIssue.NO_PRINTER)
         val profile = if (calibration) active.copy(copies = 1) else active
         val seed = if (source == null) previewSeed else when (settings.preset) {
-            PrintPreset.NEWSPAPER -> pechek.turbo.newspaper.Stories.nextSeed(
+            PrintPreset.NEWSPAPER -> pechek.core.newspaper.Stories.nextSeed(
                 jobs.value.lastOrNull { it.preset == PrintPreset.NEWSPAPER }?.paperSeed)
             PrintPreset.POSTER -> settings.style.poster.nextSeed(
                 jobs.value.lastOrNull { !it.sample && it.preset == PrintPreset.POSTER }?.paperSeed)
@@ -200,7 +200,7 @@ internal class PrintJobManager(
         // Keep only the selected headline in the journal. Retries reuse it and the same print texture.
         val style = if (settings.preset == PrintPreset.POSTER) {
             val poster = settings.style.poster
-            settings.style.copy(poster = poster.copy(source = pechek.turbo.poster.HeadlineSource.CUSTOM,
+            settings.style.copy(poster = poster.copy(source = pechek.core.poster.HeadlineSource.CUSTOM,
                 title = poster.headline(seed), lines = emptyList()))
         } else settings.style
         val job = PrintJob(UUID.randomUUID().toString(), System.currentTimeMillis(), JobState.WAITING,

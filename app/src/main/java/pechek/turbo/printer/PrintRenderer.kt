@@ -6,16 +6,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import pechek.turbo.R
-import pechek.turbo.imageprocessing.ImageProcessor
-import pechek.turbo.imageprocessing.PrintPreset
-import pechek.turbo.imageprocessing.Raster
-import pechek.turbo.receiptrenderer.PrintSpec
+import pechek.core.StyleRenderException
+import pechek.core.StyleRenderer
+import pechek.core.imageprocessing.ImageProcessor
+import pechek.core.imageprocessing.PrintPreset
+import pechek.core.imageprocessing.Raster
+import pechek.core.receiptrenderer.PrintSpec
 import pechek.turbo.receipt.ReceiptLayout
 import pechek.turbo.receipt.composeTicket
 import pechek.turbo.receipt.MAX_TICKET_ROWS
 import pechek.turbo.settings.PhotoAspect
-import pechek.turbo.settings.StyleSettings
-import pechek.turbo.storage.BitmapCodec
+import pechek.core.settings.StyleSettings
+import pechek.core.storage.BitmapCodec
 import java.io.File
 
 internal fun PrinterProfile.printSpec(aspect: PhotoAspect) = PrintSpec(
@@ -27,22 +29,6 @@ internal fun PrinterProfile.printSpec(aspect: PhotoAspect) = PrintSpec(
     marginTop = dots(topMm),
     marginBottom = dots(bottomMm),
 )
-
-internal fun renderPrintPhoto(
-    source: Raster, spec: PrintSpec, preset: PrintPreset, style: StyleSettings, check: () -> Unit,
-): Raster {
-    val scaled = ImageProcessor.cropResize(source, spec.printWidth, spec.printHeight, check)
-    val gray = ImageProcessor.grayscale(scaled, check)
-    val photo = if (preset == PrintPreset.POSTER) {
-        pechek.turbo.poster.posterScreen(ImageProcessor.correct(gray, style.filter, check), style.poster.pitch, check)
-    } else ImageProcessor.renderPreset(gray, preset, style.filter, check)
-    if (style.invert) {
-        for (index in photo.pixels.indices) {
-            photo.pixels[index] = if (photo.pixels[index] == ImageProcessor.BLACK) ImageProcessor.WHITE else ImageProcessor.BLACK
-        }
-    }
-    return photo
-}
 
 class PrintRenderer(private val context: Context) {
     suspend fun render(
@@ -67,16 +53,17 @@ class PrintRenderer(private val context: Context) {
             if (file == null) samplePhoto() else BitmapCodec.decode(file, applyExif = true)
         }
         return withContext(Dispatchers.Default) {
-            if (preset == PrintPreset.POSTER) {
-                poster.render(source, spec, style, seed, file == null) { ensureActive() }
-            } else if (preset == PrintPreset.NEWSPAPER) {
-                newspaper.render(source, spec, style, seed, file == null) { ensureActive() }
-            } else renderPrintPhoto(source, spec, preset, style) { ensureActive() }
+            try {
+                if (file == null) styles.renderSample(source, spec, preset, style, seed) { ensureActive() }
+                else styles.render(source, spec, preset, style, seed) { ensureActive() }
+            } catch (error: StyleRenderException) {
+                val issue = if (error.reason == "NO_FACE") PrinterIssue.NO_FACE else PrinterIssue.IMAGE
+                throw PrinterException(issue, cause = error)
+            }
         }
     }
 
-    private val poster = pechek.turbo.poster.Poster(context)
-    private val newspaper = pechek.turbo.newspaper.Newspaper(context)
+    private val styles = StyleRenderer(context)
 
     private fun samplePhoto(): Raster {
         val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.test_photo)

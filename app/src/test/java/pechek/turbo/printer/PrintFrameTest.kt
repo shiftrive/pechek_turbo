@@ -1,15 +1,16 @@
 package pechek.turbo.printer
 
+import pechek.core.renderPrintPhoto
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import pechek.turbo.imageprocessing.ImageProcessor.BLACK
-import pechek.turbo.imageprocessing.ImageProcessor.WHITE
-import pechek.turbo.imageprocessing.PrintPreset
-import pechek.turbo.imageprocessing.Raster
-import pechek.turbo.receiptrenderer.ReceiptRenderer
+import pechek.core.imageprocessing.ImageProcessor.BLACK
+import pechek.core.imageprocessing.ImageProcessor.WHITE
+import pechek.core.imageprocessing.PrintPreset
+import pechek.core.imageprocessing.Raster
+import pechek.core.receiptrenderer.ReceiptRenderer
 import pechek.turbo.settings.PhotoAspect
-import pechek.turbo.settings.StyleSettings
+import pechek.core.settings.StyleSettings
 
 class PrintFrameTest {
     @Test fun fullWidthAndFiveAspectRatios() {

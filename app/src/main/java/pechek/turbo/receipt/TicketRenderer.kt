@@ -10,11 +10,11 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import pechek.turbo.R
-import pechek.turbo.imageprocessing.Raster
+import pechek.core.imageprocessing.Raster
 import pechek.turbo.printer.PrinterProfile
-import pechek.turbo.receiptrenderer.PrintSpec
-import pechek.turbo.receiptrenderer.ReceiptRenderer
-import pechek.turbo.storage.BitmapCodec
+import pechek.core.receiptrenderer.PrintSpec
+import pechek.core.receiptrenderer.ReceiptRenderer
+import pechek.core.storage.BitmapCodec
 import kotlin.math.roundToInt
 
 internal const val MAX_TICKET_ROWS = 8192
@@ -124,7 +124,7 @@ private fun predictionStrip(
         })
         else context.resources.getFont(when {
             style.bold && style.italic -> R.font.montserrat_bolditalic
-            style.bold -> R.font.montserrat_bold
+            style.bold -> pechek.core.R.font.montserrat_bold
             style.italic -> R.font.montserrat_italic
             else -> R.font.montserrat_regular
         })

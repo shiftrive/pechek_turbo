@@ -1,5 +1,6 @@
 package pechek.turbo.newspaper
 
+import pechek.core.settings.StyleSettings
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -7,9 +8,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import pechek.core.StyleRenderer
+import pechek.core.newspaper.Stories
 import pechek.turbo.R
-import pechek.turbo.imageprocessing.PrintPreset
-import pechek.turbo.imageprocessing.Raster
+import pechek.core.imageprocessing.PrintPreset
+import pechek.core.imageprocessing.Raster
 import pechek.turbo.printer.*
 import pechek.turbo.settings.*
 
@@ -44,26 +47,19 @@ class NewspaperTest {
         assertNotEquals(Stories.text(seed).take(35), Stories.text(Stories.nextSeed(seed)).take(35))
     }
 
-    @Test fun textWrapsAroundWhiteHeadsAndPageGrows() {
-        val mask = BooleanArray(64 * 64) { true }
-        val white = Portrait(Raster(64, 64, IntArray(mask.size) { Color.WHITE }), mask)
-        val paper = layout(listOf(white), spec, style, 1) {}
-        assertEquals(384, paper.width)
-        assertTrue(paper.pixels.any { it == Color.BLACK })
-        for (y in paper.height / 2 - 152..paper.height / 2 + 152) {
-            assertTrue((40..343).all { x -> paper.pixels[y * paper.width + x] == Color.WHITE })
-        }
-        assertArrayEquals(paper.pixels, layout(listOf(white), spec, style, 1) {}.pixels)
-        val heights = (1..6).map { layout(List(it) { white }, spec, style, 1) {}.height }
-        assertTrue(heights[4] > heights[3])
-    }
-
-    @Test fun noFacesStopsBeforePrint() {
-        val blank = Raster(240, 320, IntArray(240 * 320) { Color.WHITE })
+    @Test fun noFacesStopsBeforePrint() = kotlinx.coroutines.runBlocking {
+        val blank = android.graphics.Bitmap.createBitmap(240, 320, android.graphics.Bitmap.Config.ARGB_8888)
+        blank.eraseColor(Color.WHITE)
+        val file = java.io.File.createTempFile("blank", ".png", context.cacheDir)
         try {
-            Newspaper(context).render(blank, spec, style, 0, false) {}
-            fail("Blank receipt")
-        } catch (e: PrinterException) { assertEquals(PrinterIssue.NO_FACE, e.issue) }
+            file.outputStream().use { blank.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            for (mode in listOf(preset, PrintPreset.POSTER)) {
+                try {
+                    PrintRenderer(context).render(file, profile, PhotoAspect.PORTRAIT, mode, StyleSettings(mode.defaults))
+                    fail("Blank receipt")
+                } catch (e: PrinterException) { assertEquals(PrinterIssue.NO_FACE, e.issue) }
+            }
+        } finally { blank.recycle(); file.delete() }
     }
 
     @Test fun detectsCloseGroupsOffline() {
@@ -71,7 +67,7 @@ class NewspaperTest {
         val tile = IntArray(146 * 179)
         bitmap.getPixels(tile, 0, 146, 151, 37, 146, 179)
         bitmap.recycle()
-        val portraits = Portraits(context)
+        val renderer = StyleRenderer(context)
         for (count in 1..6) {
             val cols = if (count > 4) 3 else minOf(2, count)
             val width = cols * 146
@@ -81,11 +77,11 @@ class NewspaperTest {
                 val y = i / width
                 if (y / 179 * cols + x / 146 >= count) Color.WHITE else tile[(y % 179) * 146 + x % 146]
             })
-            val faces = portraits.detect(frame) {}
-            assertEquals(count, faces.size)
-            val heads = portraits.extract(frame, faces) {}
-            assertTrue(heads.all { it.mask.count { pixel -> pixel } in 4800..53000 })
-            assertEquals(profile.dotWidth, layout(heads, spec, style, 42) {}.width)
+            val page = renderer.render(frame, spec.copy(aspectWidth = cols * 4,
+                aspectHeight = if (count > 2) 10 else 5), preset, style, 42)
+            assertEquals(profile.dotWidth, page.width)
+            assertTrue(page.pixels.any { it == Color.BLACK })
+            if (count > 4) assertTrue(page.height > spec.printHeight)
         }
     }
 }

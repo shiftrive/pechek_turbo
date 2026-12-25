@@ -147,10 +147,10 @@ class PrintQueueTest {
             queue.resumePending()
             assertEquals(2, queue.unreadableCount.value)
             assertTrue(jpeg.isFile)
-            val preset = pechek.turbo.imageprocessing.PrintPreset.POSTER
+            val preset = pechek.core.imageprocessing.PrintPreset.POSTER
             val profile = PrinterProfile.sam4sDirect().copy(sideMm = 1, rightMm = 4)
             val entry = PrintJob("damaged", System.currentTimeMillis(), JobState.WAITING, profile, preset,
-                pechek.turbo.settings.StyleSettings(preset.defaults), pechek.turbo.settings.PhotoAspect.SQUARE, false)
+                pechek.core.settings.StyleSettings(preset.defaults), pechek.turbo.settings.PhotoAspect.SQUARE, false)
             journal.writeText(entry.encode())
             queue.cleanup()
             assertEquals(1, queue.unreadableCount.value)

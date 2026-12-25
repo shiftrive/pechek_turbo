@@ -3,8 +3,8 @@ package pechek.turbo.printer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import pechek.turbo.imageprocessing.ImageProcessor
-import pechek.turbo.imageprocessing.Raster
+import pechek.core.imageprocessing.ImageProcessor
+import pechek.core.imageprocessing.Raster
 
 class EscPosRasterTest {
     @Test fun packKeepsPrintHeadWidthAndMsbOrder() {
